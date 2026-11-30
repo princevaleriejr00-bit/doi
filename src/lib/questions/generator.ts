@@ -8,6 +8,7 @@ import {
   KENAL_SESSION_SIZE,
   QUESTION_BATCH_SIZE,
 } from "@/lib/constants";
+import { consumeRateLimit } from "@/lib/rate-limit";
 import { seedFallbackQuestions } from "./seed-bank";
 import {
   jujurBatchAiSchema,
@@ -384,14 +385,23 @@ export async function ensureQuestionStock(
 
     const afterSeedStats = await getStockStats(mode, client);
     if (afterSeedStats.needsRefill) {
-      attemptedAi = true;
-      const aiResult = await generateQuestionBatchWithAi(
-        mode,
-        deps,
-        configOverride,
-        client
+      const rate = await consumeRateLimit(
+        `qgen:${mode}`,
+        6,
+        3600,
+        client,
+        nowMs
       );
-      aiInserted = aiResult.insertedCount;
+      if (rate.allowed) {
+        attemptedAi = true;
+        const aiResult = await generateQuestionBatchWithAi(
+          mode,
+          deps,
+          configOverride,
+          client
+        );
+        aiInserted = aiResult.insertedCount;
+      }
     }
   } finally {
     await releaseGenLock(client, mode, owner);

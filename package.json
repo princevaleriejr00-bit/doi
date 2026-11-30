@@ -12,7 +12,8 @@
     "test:e2e": "playwright test",
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed": "tsx scripts/seed.ts",
-    "db:seed-questions": "tsx scripts/seed-questions.ts"
+    "db:seed-questions": "tsx scripts/seed-questions.ts",
+    "eval:curhat": "tsx --conditions=react-server scripts/eval-curhat.ts"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",

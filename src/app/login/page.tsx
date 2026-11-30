@@ -78,28 +78,36 @@ export default function LoginPage() {
   const handlePinChange = useCallback(
     (index: number, value: string) => {
       const digit = value.replace(/\D/g, "").slice(-1);
-      const newPin = [...pin];
-      newPin[index] = digit;
-      setPin(newPin);
+      setPin((prev) => {
+        const newPin = [...prev];
+        newPin[index] = digit;
+        return newPin;
+      });
       setError(null);
 
       if (digit && index < 5) {
         inputRefs.current[index + 1]?.focus();
       }
     },
-    [pin]
+    []
   );
 
   const handleKeyDown = useCallback(
     (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
-      if (e.key === "Backspace" && !pin[index] && index > 0) {
-        const newPin = [...pin];
-        newPin[index - 1] = "";
-        setPin(newPin);
+      if (
+        e.key === "Backspace" &&
+        !(e.target as HTMLInputElement).value &&
+        index > 0
+      ) {
+        setPin((prev) => {
+          const newPin = [...prev];
+          newPin[index - 1] = "";
+          return newPin;
+        });
         inputRefs.current[index - 1]?.focus();
       }
     },
-    [pin]
+    []
   );
 
   const handlePaste = useCallback(
@@ -110,16 +118,18 @@ export default function LoginPage() {
         .replace(/\D/g, "")
         .slice(0, 6);
       if (pasted.length > 0) {
-        const newPin = [...pin];
-        for (let i = 0; i < 6; i++) {
-          newPin[i] = pasted[i] || "";
-        }
-        setPin(newPin);
+        setPin(() => {
+          const newPin = ["", "", "", "", "", ""];
+          for (let i = 0; i < 6; i++) {
+            newPin[i] = pasted[i] || "";
+          }
+          return newPin;
+        });
         const lastIndex = Math.min(pasted.length, 6) - 1;
         inputRefs.current[lastIndex]?.focus();
       }
     },
-    [pin]
+    []
   );
 
   const handleSubmit = async (e?: React.FormEvent) => {
