@@ -289,10 +289,11 @@ export default function LobbyPage() {
 
         <button
           type="button"
-          disabled
+          onClick={() => router.push("/curhat")}
           className="
-            text-left p-5 rounded-2xl border border-slate-200 bg-white
-            transition-all duration-150 opacity-60 cursor-not-allowed
+            text-left p-5 rounded-2xl border-2 border-slate-200 bg-white
+            hover:border-blue-300 hover:bg-slate-50 hover:shadow-sm
+            transition-all duration-150 cursor-pointer
           "
         >
           <div className="flex items-start gap-4">
@@ -300,12 +301,12 @@ export default function LobbyPage() {
               🫂
             </span>
             <div className="flex-1">
-              <div className="flex items-center gap-2">
-                <h2 className="font-medium text-base text-slate-900">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-semibold text-base text-slate-900">
                   Curhat AI
                 </h2>
-                <span className="text-xs bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full">
-                  Segera hadir
+                <span className="text-xs bg-slate-100 text-slate-700 px-2.5 py-0.5 rounded-full font-medium">
+                  Privat
                 </span>
               </div>
               <p className="text-sm text-slate-500 mt-1 leading-relaxed">
