@@ -7,8 +7,9 @@ Website privat untuk dua orang bermain bersama secara live, mengobrol jujur tanp
 1. **Login Privat 2 Akun:** Pilih nama + PIN 6 digit (di-hash `bcrypt` cost 12, rate limit 5× salah kunci 15 menit, cookie `httpOnly`, perlindungan CSRF, `noindex`).
 2. **Seberapa Kenal (Live):** 10 soal pilihan ganda (4 opsi). Isi jawaban sendiri + tebakan jawaban pasangan. Jawaban pasangan tidak dikirim server sebelum dua-duanya mengirim.
 3. **Kotak Jujur (Live):** 5 pertanyaan terbuka bertahap dari Level 1 (ringan) ke Level 3 (dalam), dengan tombol **Belum siap jawab** untuk melewati soal bersama tanpa membuka jawaban yang sudah masuk.
-4. **Curhat AI (Privat):** Chat hanya hidup di memori browser (hilang saat ditutup/muat ulang, tidak disimpan di database/localStorage/log). Hanya memakai OpenRouter dengan `provider.data_collection: "deny"`, konteks RAG terbatas pada jawaban game terbuka yang mendapat izin eksplisit (`users.ai_consent = 1`), deteksi tanda bahaya/krisis, dan tombol **Bantu aku ngomong ke dia**.
-5. **Tahan AI Mati:** Tersedia 32 soal cadangan per mode melalui seed sehingga game tetap berjalan penuh meski semua provider AI mati.
+4. **Chat Mengambang & Web Push:** Bubble chat privat yang bisa digeser & menempel ke tepi layar, tampil di semua halaman setelah login (tanpa mereset state game), mendukung emoji, cursor pagination, tanda dibaca (`Dibaca ✓✓`), **Ingat ini**, hapus pesan sendiri, sinkronisasi gabungan `/api/sync`, serta notifikasi Web Push (payload aman tanpa isi pesan).
+5. **Curhat AI (Privat):** Chat Curhat AI hanya hidup di memori browser (hilang saat ditutup/muat ulang, tidak disimpan di database/localStorage/log). Hanya memakai OpenRouter dengan `provider.data_collection: "deny"`, konteks RAG terbatas pada jawaban game terbuka (`users.ai_consent = 1`, per pengguna) dan potongan chat jika **keduanya** mengaktifkan `users.ai_chat_consent = 1`, deteksi tanda bahaya/krisis, dan tombol **Bantu aku ngomong ke dia** (draf bisa langsung dimasukkan ke kotak ketik chat).
+6. **Tahan AI Mati:** Tersedia 32 soal cadangan per mode melalui seed sehingga game tetap berjalan penuh meski semua provider AI mati.
 
 ---
 
@@ -45,6 +46,16 @@ OPENROUTER_API_KEY_3=
 OPENROUTER_MODELS=nvidia/nemotron-3-super-120b-a12b:free,google/gemma-4-31b-it:free,openrouter/free
 
 AI_TIMEOUT_MS=20000
+
+# Web Push (VAPID) — opsional agar notifikasi muncul saat website ditutup
+NEXT_PUBLIC_VAPID_PUBLIC_KEY=
+VAPID_PRIVATE_KEY=
+VAPID_SUBJECT=mailto:admin@example.com
+```
+
+Buat key VAPID Web Push sekali saja:
+```bash
+npx web-push generate-vapid-keys
 ```
 
 > **Catatan keamanan:** Jangan pernah menaruh token atau API key di kode browser atau commit `.env*` ke git. Pastikan `TURSO_DATABASE_URL` diawali `libsql://` (atau `https://` / `file:`), bukan token JWT.
@@ -66,6 +77,7 @@ Migrasi berada di `src/lib/migrations/` dan dicatat di tabel `schema_migrations`
 - `001_initial_schema`: 6 tabel inti PRD (`users`, `questions`, `sessions`, `session_players`, `session_questions`, `answers`) + index.
 - `002_ai_and_privacy`: `users.ai_consent`, `questions.normalized_text`, `ai_usage`, `ai_cooldowns`, `question_gen_locks`, `rate_limits`.
 - `003_answers_fts`: tabel FTS5 `answers_fts` + trigger sinkronisasi otomatis.
+- `004_chat_and_push`: tabel `messages`, `chat_reads`, `push_subscriptions`, `users.ai_chat_consent`, serta FTS5 `messages_fts` + trigger sinkronisasi (pesan terhapus otomatis keluar dari indeks).
 
 ### Seed 2 akun & soal cadangan
 ```bash
@@ -156,7 +168,25 @@ Lalu arahkan `TURSO_DATABASE_URL` dan `TURSO_AUTH_TOKEN` baru di Vercel ke datab
 
 ---
 
-## 6. Troubleshooting
+## 6. Chat Mengambang, Web Push, & Perkiraan Kuota Polling
+
+### Perbedaan Izin AI (`ai_consent` vs `ai_chat_consent`)
+- **`ai_consent` (per-user):** Mengizinkan Curhat AI membaca **jawaban game terbuka** milik masing-masing pengguna (tetap menolak soal yang belum terbuka berdua atau di-skip).
+- **`ai_chat_consent` (mutual / wajib dua-duanya):** Chat adalah milik berdua, sehingga potongan chat hanya dapat diakses Curhat AI jika **kedua** akun menyalakan toggle **AI boleh membaca chat kita** (default mati). Mematikan salah satu langsung menghentikan akses pada request berikutnya.
+
+### Web Push & Panduan iPhone (iOS)
+- Payload notifikasi **tidak pernah berisi isi pesan** — hanya judul default `"Berdua"` dan `"Pesan baru dari {nama}"`.
+- **iPhone / iPad (iOS 16.4+):** Web Push di Safari iOS hanya tersedia setelah website ditambahkan ke Layar Utama (**Share -> Add to Home Screen**), lalu dibuka dari ikon Layar Utama tersebut. Di browser Safari biasa, panel pengaturan notifikasi otomatis menampilkan panduan ini.
+
+### Perkiraan Pemakaian Kuota Gratis (Vercel & Turso)
+Polling game dan chat digabung ke satu endpoint `GET /api/sync` dan otomatis berhenti saat tab browser tersembunyi (`visibilitychange`):
+- **Aktif (chat terbuka atau sesi game aktif):** interval `1.5 detik` (`CHAT_POLL_ACTIVE_MS`) = ~`40 req/menit/HP`. Untuk 2 HP bermain aktif 1 jam/hari = ~`4.800 invocation/hari` (~`144.000/bulan`).
+- **Idle di luar game (panel chat tertutup, tab terlihat):** interval `12 detik` (`CHAT_POLL_IDLE_MS`) = `5 req/menit/HP`. Untuk 2 HP membuka tab standby 2 jam/hari = ~`1.200 invocation/hari` (~`36.000/bulan`).
+- **Total perkiraan pemakaian wajar berdua:** ~`180.000` invocation/bulan vs limit **Vercel Hobby 1.000.000 invocation/bulan** (~18%) dan **Turso Free 500 juta row reads/bulan** (sangat aman).
+
+---
+
+## 7. Troubleshooting
 
 | Masalah | Penyebab Umum | Solusi |
 |---|---|---|
@@ -165,23 +195,27 @@ Lalu arahkan `TURSO_DATABASE_URL` dan `TURSO_AUTH_TOKEN` baru di Vercel ke datab
 | "Curhat sedang tidak tersedia" | Tidak ada key OpenRouter atau tidak ada model `:free` yang cocok dengan `provider.data_collection: "deny"` | Cek `OPENROUTER_API_KEY_1`, cek `OPENROUTER_MODELS` (harus `:free` atau `openrouter/free`), serta cek pengaturan privasi akun OpenRouter. Sistem sengaja tidak melonggarkan filter privasi atau pindah ke Gemini. |
 | Soal tidak bertambah saat stok menipis | Provider AI kena rate limit `429` | Game tetap memakai soal cadangan (`>= 30` per mode). Cek tabel `ai_usage` dan `ai_cooldowns`. |
 | Dua HP tidak sinkron | Tab browser di HP tertidur / koneksi terputus | Refresh halaman atau tekan tombol **Muat ulang**; sesi otomatis memulihkan soal aktif terakhir. |
+| Tombol Web Push nonaktif di iPhone | Website dibuka dari tab Safari biasa | Tambahkan website ke Layar Utama via menu Share -> Add to Home Screen, lalu aktifkan dari aplikasi Layar Utama. |
 
 ---
 
-## 7. Checklist Uji Manual Dua HP
+## 8. Checklist Uji Manual Dua HP
 
 Lakukan pengujian ini menggunakan 2 HP berbeda (jaringan seluler / Wi-Fi) sebelum dianggap siap dipakai berdua:
 
-- [ ] **Setup:** Migrasi & seed sudah dijalankan; kedua akun (`Prince` dan `Alpiyanti`) berhasil dibuat dengan PIN rahasia masing-masing.
+- [ ] **Setup:** Migrasi (`001`–`004`) & seed sudah dijalankan; kedua akun berhasil dibuat dengan PIN rahasia masing-masing.
 - [ ] **Login & Aksesibilitas:** Kedua HP login lewat `/login` (nama sesuai warna biru/pink), salah PIN 5× mengunci akun 15 menit, `/api/health` mengembalikan `{"status":"ok"}`.
 - [ ] **Seberapa Kenal Live:** Kedua HP masuk Seberapa Kenal, klik **Siap main!**, dan melihat Soal 1 yang sama dalam jeda ~1–2 detik.
-- [ ] **Privasi Jawaban:** HP 1 mengirim jawaban & tebakan; cek dari HP 2 (termasuk DevTools Network `/api/sessions/[id]`) bahwa jawaban & tebakan HP 1 belum muncul (`null`) sampai HP 2 ikut mengirim.
+- [ ] **Privasi Jawaban:** HP 1 mengirim jawaban & tebakan; cek dari HP 2 (termasuk DevTools Network `/api/sync`) bahwa jawaban & tebakan HP 1 belum muncul (`null`) sampai HP 2 ikut mengirim.
+- [ ] **Chat Bubble Mengambang:** Geser bubble ke kiri/kanan (posisi tersimpan), ketik jawaban game lalu buka/tutup panel chat -> pilihan/teks game tidak ter-reset; kirim pesan & emoji, cek badge belum dibaca, tanda `Dibaca ✓✓`, **Ingat ini**, hapus pesan (`Pesan dihapus`), dan antrean offline saat koneksi putus.
+- [ ] **Web Push:** Klik **Aktifkan notifikasi** di Android Chrome (dan via Layar Utama di iPhone); tutup tab, kirim pesan dari HP pasangan -> muncul notifikasi `"Pesan baru dari {nama}"` tanpa isi pesan, klik membuka chat.
 - [ ] **Sinkron & Reload:** Kedua HP membuka jawaban barengan, skor bertambah benar, lalu coba **reload browser** pada HP 1 saat bermain — layar langsung kembali ke soal aktif.
 - [ ] **Putus Koneksi:** Matikan sebentar mode pesawat / Wi-Fi di HP 1, pastikan muncul pesan koneksi terganggu, nyalakan lagi, dan polling pulih otomatis.
 - [ ] **Kotak Jujur & Skip:** Masuk Kotak Jujur, pastikan soal dimulai dari Level 1 menuju Level 3. HP 1 kirim jawaban, HP 2 klik **Belum siap jawab** -> soal dilewati untuk berdua dan jawaban HP 1 tidak pernah terbuka.
 - [ ] **Curhat AI & Privasi:**
-  - Pastikan toggle **AI boleh membaca jawabanku di game** default-nya mati.
-  - Tanpa mengaktifkan izin pasangan, cek AI tidak menyebut jawaban pasangan.
-  - Uji penolakan konsen/layanan jika OpenRouter `data_collection: "deny"` tidak tersedia -> tampil **"Curhat sedang tidak tersedia"**.
-  - Tutup atau muat ulang halaman `/curhat` -> riwayat chat hilang total.
+  - Pastikan toggle **AI boleh membaca jawabanku di game** dan **AI boleh membaca chat kita** default-nya mati.
+  - Tanpa mengaktifkan izin pasangan (baik `ai_consent` maupun `ai_chat_consent` kedua belah pihak), cek AI tidak menyebut jawaban/chat pasangan.
+  - Uji tombol **Bantu aku ngomong ke dia** -> klik **Masukkan ke chat** -> draf masuk ke kotak ketik chat tanpa terkirim otomatis.
+  - Uji penolakan layanan jika OpenRouter `data_collection: "deny"` tidak tersedia -> tampil **"Curhat sedang tidak tersedia"**.
+  - Tutup atau muat ulang halaman `/curhat` -> riwayat chat Curhat AI hilang total.
   - Pastikan teks curhat tidak ada di tabel database maupun log Vercel.
