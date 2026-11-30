@@ -63,6 +63,7 @@ interface ChatContextValue {
     onGameState?: (state: unknown) => void
   ) => void;
   applyExternalGameSync: (state: unknown) => void;
+  triggerSyncNow: () => Promise<void>;
 }
 
 const ChatContext = createContext<ChatContextValue | null>(null);
@@ -185,6 +186,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
+  const rescheduleFnRef = useRef<((immediate?: boolean) => void) | null>(null);
 
   useEffect(() => {
     panelOpenRef.current = panelOpen;
@@ -362,10 +364,18 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         setHasOlderMessages(Boolean(data.hasMore));
         setMessages((prev) => mergeSortedMessages(prev, data.messages));
         if (data.messages.length > 0) {
-          lastKnownIdRef.current = Math.max(
+          const maxId = Math.max(
             lastKnownIdRef.current,
             ...data.messages.map((m) => m.id)
           );
+          lastKnownIdRef.current = maxId;
+          if (
+            panelOpenRef.current &&
+            document.visibilityState === "visible" &&
+            Number(data.unreadCount ?? 0) > 0
+          ) {
+            void markLatestAsRead(maxId);
+          }
         }
         setUnreadCount(Number(data.unreadCount ?? 0));
         setLastReadByPartner(Number(data.lastReadByPartner ?? 0));
@@ -504,6 +514,20 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         }
         return true;
       } catch {
+        const offlineNow =
+          typeof navigator !== "undefined" && navigator.onLine === false;
+        if (offlineNow) {
+          if (!offlineQueueRef.current.some((q) => q.clientId === clientId)) {
+            offlineQueueRef.current.push({ clientId, body });
+            setOfflineQueueLength(offlineQueueRef.current.length);
+          }
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.clientId === clientId ? { ...m, localStatus: "queued" } : m
+            )
+          );
+          return false;
+        }
         setMessages((prev) =>
           prev.map((m) =>
             m.clientId === clientId ? { ...m, localStatus: "failed" } : m
@@ -561,6 +585,15 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       }
     };
 
+    rescheduleFnRef.current = (immediate = false) => {
+      if (cancelled) return;
+      if (immediate) {
+        void kick();
+      } else {
+        scheduleNext();
+      }
+    };
+
     void kick();
 
     const handleVisibility = () => {
@@ -594,6 +627,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
     return () => {
       cancelled = true;
+      rescheduleFnRef.current = null;
       clearTimer();
       document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("online", handleOnline);
@@ -614,6 +648,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       if (open) {
         dismissToast();
         backoffRef.current = ACTIVE_POLL_MS;
+        rescheduleFnRef.current?.(true);
         if (
           document.visibilityState === "visible" &&
           lastKnownIdRef.current > 0
@@ -623,6 +658,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       } else {
         backoffRef.current =
           activeSessionRef.current.id !== null ? ACTIVE_POLL_MS : IDLE_POLL_MS;
+        rescheduleFnRef.current?.(false);
       }
     },
     [dismissToast, markLatestAsRead]
@@ -630,11 +666,17 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
   const registerActiveGameSession = useCallback(
     (sessionId: number | null, onGameState?: (state: unknown) => void) => {
+      const prevId = activeSessionRef.current.id;
       activeSessionRef.current = { id: sessionId, onGameState };
       backoffRef.current =
         sessionId !== null || panelOpenRef.current
           ? ACTIVE_POLL_MS
           : IDLE_POLL_MS;
+      if (sessionId !== null && prevId !== sessionId) {
+        rescheduleFnRef.current?.(true);
+      } else if (sessionId === null && prevId !== null) {
+        rescheduleFnRef.current?.(false);
+      }
     },
     []
   );
@@ -644,6 +686,10 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       activeSessionRef.current.onGameState(state);
     }
   }, []);
+
+  const triggerSyncNow = useCallback(async () => {
+    await syncNow();
+  }, [syncNow]);
 
   const sendMessage = useCallback(
     async (body: string) => {
@@ -825,6 +871,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         refreshAuth,
         registerActiveGameSession,
         applyExternalGameSync,
+        triggerSyncNow,
       }}
     >
       {children}

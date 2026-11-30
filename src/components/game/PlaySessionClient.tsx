@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import type { SessionStateView } from "@/lib/game/types";
+import { useOptionalChatContext } from "@/components/chat/ChatProvider";
 import { WaitingRoom } from "./WaitingRoom";
 import { KenalQuestionView } from "./KenalQuestionView";
 import { JujurQuestionView } from "./JujurQuestionView";
@@ -15,6 +16,9 @@ export function PlaySessionClient() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const sessionId = params.id;
+  const chatContext = useOptionalChatContext();
+  const hasCombinedSync = Boolean(chatContext?.user);
+  const registerActiveGameSession = chatContext?.registerActiveGameSession;
 
   const [state, setState] = useState<SessionStateView | null>(null);
   const [loading, setLoading] = useState(true);
@@ -87,6 +91,7 @@ export function PlaySessionClient() {
 
   useEffect(() => {
     let mounted = true;
+    const numericSessionId = Number.parseInt(sessionId, 10);
 
     const clearTimer = () => {
       if (timerRef.current) {
@@ -98,6 +103,7 @@ export function PlaySessionClient() {
     const scheduleNext = () => {
       clearTimer();
       if (!mounted) return;
+      if (hasCombinedSync) return; // Sync gabungan ditangani oleh ChatProvider via /api/sync
       if (document.visibilityState === "hidden") return;
       if (typeof navigator !== "undefined" && navigator.onLine === false) {
         return;
@@ -116,7 +122,25 @@ export function PlaySessionClient() {
       clearTimer();
       const result = await fetchState();
       if (mounted && result.active) {
-        scheduleNext();
+        if (
+          hasCombinedSync &&
+          registerActiveGameSession &&
+          Number.isFinite(numericSessionId)
+        ) {
+          registerActiveGameSession(numericSessionId, (synced) => {
+            if (!mounted || !synced) return;
+            const nextState = synced as SessionStateView;
+            applyNewState(nextState);
+            setConnectionError(null);
+            if (nextState.session.status === "finished") {
+              registerActiveGameSession(null);
+            }
+          });
+        } else {
+          scheduleNext();
+        }
+      } else if (registerActiveGameSession) {
+        registerActiveGameSession(null);
       }
     };
 
@@ -125,7 +149,9 @@ export function PlaySessionClient() {
     const handleVisibility = () => {
       if (document.visibilityState === "visible") {
         backoffRef.current = BASE_POLL_MS;
-        void runImmediateAndPoll();
+        if (!hasCombinedSync) {
+          void runImmediateAndPoll();
+        }
       } else {
         clearTimer();
       }
@@ -133,7 +159,7 @@ export function PlaySessionClient() {
 
     const handleOnline = () => {
       backoffRef.current = BASE_POLL_MS;
-      void runImmediateAndPoll();
+      void fetchState();
     };
 
     const handleOffline = () => {
@@ -150,11 +176,14 @@ export function PlaySessionClient() {
     return () => {
       mounted = false;
       clearTimer();
+      if (registerActiveGameSession) {
+        registerActiveGameSession(null);
+      }
       document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
     };
-  }, [fetchState]);
+  }, [fetchState, applyNewState, hasCombinedSync, registerActiveGameSession, sessionId]);
 
   const postAction = async (
     endpoint: string,
@@ -323,12 +352,12 @@ export function PlaySessionClient() {
         </div>
       </header>
 
-      {connectionError && (
+      {(connectionError || chatContext?.connectionError) && (
         <div
           className="mb-4 p-3 rounded-xl border border-amber-200 bg-amber-50 text-xs text-amber-800 flex items-center justify-between gap-2"
           role="status"
         >
-          <span>{connectionError}</span>
+          <span>{connectionError ?? chatContext?.connectionError}</span>
           <button
             type="button"
             onClick={() => void fetchState()}
