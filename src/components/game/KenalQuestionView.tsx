@@ -51,12 +51,12 @@ export function KenalQuestionView({
             </p>
             <div className="mt-4 pt-4 border-t border-slate-100 flex flex-col gap-2 text-sm">
               <p className="text-slate-600">
-                <span className="font-medium text-slate-800">Jawabanmu:</span>{" "}
-                {options[myAnsIdx] ?? "-"}
+                <span className="font-medium text-slate-800">Tebakanmu untuk {partner?.nickname ?? "pasangan"}:</span>{" "}
+                {options[myGuessIdx] ?? "-"}
               </p>
               <p className="text-slate-600">
-                <span className="font-medium text-slate-800">Tebakanmu:</span>{" "}
-                {options[myGuessIdx] ?? "-"}
+                <span className="font-medium text-slate-800">Jawabanmu sendiri:</span>{" "}
+                {options[myAnsIdx] ?? "-"}
               </p>
             </div>
           </div>
@@ -88,49 +88,26 @@ export function KenalQuestionView({
           partnerName={partner?.nickname ?? "Pasangan"}
         />
 
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
-          <p className="text-base font-semibold text-slate-900 leading-relaxed">
-            {question.text}
-          </p>
-          {question.partnerAnswered && (
-            <p className="mt-2 text-xs text-pink-600 font-medium">
+        {question.partnerAnswered && (
+          <div className="px-4 py-2.5 rounded-xl bg-pink-50 border border-pink-200 text-center">
+            <p className="text-xs text-pink-600 font-medium">
               {partner?.nickname ?? "Pasangan"} sudah menjawab, giliran kamu!
             </p>
-          )}
-        </div>
-
-        {/* Langkah 1: Jawabanku */}
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
-          <h3 className="text-sm font-semibold text-slate-800 mb-3">
-            1. Jawabanku sendiri
-          </h3>
-          <div className="flex flex-col gap-2">
-            {options.map((opt, idx) => {
-              const val = String(idx);
-              const selected = draftAnswer === val;
-              return (
-                <button
-                  key={val}
-                  type="button"
-                  onClick={() => setDraftAnswer(val)}
-                  className={`text-left px-4 py-3 rounded-xl border-2 text-sm min-h-[48px] transition-colors duration-150 ${
-                    selected
-                      ? "border-blue-500 bg-blue-50 text-blue-900 font-medium"
-                      : "border-slate-200 bg-white text-slate-700 hover:border-blue-300"
-                  }`}
-                >
-                  {opt}
-                </button>
-              );
-            })}
           </div>
-        </div>
+        )}
 
-        {/* Langkah 2: Tebakanku */}
+        {/* Langkah 1: Tebak jawaban pasangan — pertanyaan diselipin nama partner */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
-          <h3 className="text-sm font-semibold text-slate-800 mb-3">
-            2. Tebakanku soal jawaban {partner?.nickname ?? "pasangan"}
-          </h3>
+          <div className="flex items-center gap-2 mb-2">
+            <span className="flex-shrink-0 w-6 h-6 rounded-full bg-pink-100 text-pink-600 text-xs font-bold flex items-center justify-center">1</span>
+            <h3 className="text-sm font-semibold text-slate-800">
+              Tebak jawaban {partner?.nickname ?? "Pasangan"}
+            </h3>
+          </div>
+          <p className="text-sm text-slate-700 mb-3 leading-relaxed bg-slate-50 rounded-xl px-3 py-2.5 border border-slate-100">
+            Menurutmu, kalau <strong className="text-pink-600">{partner?.nickname ?? "pasangan"}</strong> ditanya{" "}
+            <em>&ldquo;{question.text}&rdquo;</em>, dia jawab apa?
+          </p>
           <div className="flex flex-col gap-2">
             {options.map((opt, idx) => {
               const val = String(idx);
@@ -144,6 +121,40 @@ export function KenalQuestionView({
                     selected
                       ? "border-pink-500 bg-pink-50 text-pink-900 font-medium"
                       : "border-slate-200 bg-white text-slate-700 hover:border-pink-300"
+                  }`}
+                >
+                  {opt}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Langkah 2: Jawaban sendiri — pertanyaan diselipin nama sendiri */}
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
+          <div className="flex items-center gap-2 mb-2">
+            <span className="flex-shrink-0 w-6 h-6 rounded-full bg-blue-100 text-blue-600 text-xs font-bold flex items-center justify-center">2</span>
+            <h3 className="text-sm font-semibold text-slate-800">
+              Jawaban {me.nickname} sendiri
+            </h3>
+          </div>
+          <p className="text-sm text-slate-700 mb-3 leading-relaxed bg-slate-50 rounded-xl px-3 py-2.5 border border-slate-100">
+            Kalau <strong className="text-blue-600">{me.nickname}</strong> yang ditanya{" "}
+            <em>&ldquo;{question.text}&rdquo;</em>, kamu jawab apa?
+          </p>
+          <div className="flex flex-col gap-2">
+            {options.map((opt, idx) => {
+              const val = String(idx);
+              const selected = draftAnswer === val;
+              return (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setDraftAnswer(val)}
+                  className={`text-left px-4 py-3 rounded-xl border-2 text-sm min-h-[48px] transition-colors duration-150 ${
+                    selected
+                      ? "border-blue-500 bg-blue-50 text-blue-900 font-medium"
+                      : "border-slate-200 bg-white text-slate-700 hover:border-blue-300"
                   }`}
                 >
                   {opt}
@@ -220,10 +231,10 @@ export function KenalQuestionView({
             </span>
           </div>
           <p className="text-sm text-slate-800">
-            <strong>Jawaban:</strong> {options[myAnsIdx] ?? "-"}
+            <strong>Jawaban sendiri:</strong> {options[myAnsIdx] ?? "-"}
           </p>
           <p className="text-xs text-slate-600 mt-1">
-            Menebak {partner?.nickname}: {options[myGuessIdx] ?? "-"}
+            Tebakan untuk {partner?.nickname}: {options[myGuessIdx] ?? "-"}
           </p>
         </div>
 
@@ -249,10 +260,10 @@ export function KenalQuestionView({
             </span>
           </div>
           <p className="text-sm text-slate-800">
-            <strong>Jawaban:</strong> {options[partnerAnsIdx] ?? "-"}
+            <strong>Jawaban sendiri:</strong> {options[partnerAnsIdx] ?? "-"}
           </p>
           <p className="text-xs text-slate-600 mt-1">
-            Menebak kamu: {options[partnerGuessIdx] ?? "-"}
+            Tebakan untuk kamu: {options[partnerGuessIdx] ?? "-"}
           </p>
         </div>
       </div>
