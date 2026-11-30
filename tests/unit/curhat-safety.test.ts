@@ -30,7 +30,8 @@ describe("Curhat safety & prompt unit tests", () => {
       userNickname: "Satu",
       facts: [
         {
-          factId: "F-1-1-2",
+          factId: "game:1-1-2",
+          sourceType: "game",
           sessionId: 1,
           questionId: 1,
           mode: "jujur",

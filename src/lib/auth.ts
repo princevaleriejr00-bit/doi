@@ -22,6 +22,7 @@ export interface AuthenticatedUser {
   userId: number;
   nickname: string;
   aiConsent: boolean;
+  aiChatConsent: boolean;
   theme: UserTheme;
 }
 
@@ -116,7 +117,7 @@ export async function requireAuth(
   if (!session) return null;
 
   const result = await db.execute({
-    sql: "SELECT id, nickname, ai_consent FROM users WHERE id = ? AND nickname = ?",
+    sql: "SELECT id, nickname, ai_consent, ai_chat_consent FROM users WHERE id = ? AND nickname = ?",
     args: [session.userId, session.nickname],
   });
 
@@ -130,6 +131,7 @@ export async function requireAuth(
     userId,
     nickname: String(row.nickname),
     aiConsent: Number(row.ai_consent ?? 0) === 1,
+    aiChatConsent: Number(row.ai_chat_consent ?? 0) === 1,
     theme,
   };
 }

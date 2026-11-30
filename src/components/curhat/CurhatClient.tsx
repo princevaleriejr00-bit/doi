@@ -12,10 +12,12 @@ interface CurhatStatusResponse {
     nickname: string;
     theme: "blue" | "pink";
     aiConsent: boolean;
+    aiChatConsent: boolean;
   };
   partner: {
     nickname: string;
     aiConsent: boolean;
+    aiChatConsent: boolean;
   } | null;
 }
 
@@ -44,6 +46,7 @@ export function CurhatClient() {
   const [sending, setSending] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const [consentSaving, setConsentSaving] = useState(false);
+  const [chatConsentSaving, setChatConsentSaving] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -124,6 +127,27 @@ export function CurhatClient() {
       }
     } finally {
       setConsentSaving(false);
+    }
+  };
+
+  const handleToggleAiChatConsent = async () => {
+    if (!statusData || chatConsentSaving) return;
+    const nextVal = !statusData.user.aiChatConsent;
+    setChatConsentSaving(true);
+    try {
+      const res = await fetch("/api/user/ai-consent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ aiChatConsent: nextVal }),
+      });
+      if (res.ok) {
+        setStatusData({
+          ...statusData,
+          user: { ...statusData.user, aiChatConsent: nextVal },
+        });
+      }
+    } finally {
+      setChatConsentSaving(false);
     }
   };
 
@@ -299,6 +323,49 @@ export function CurhatClient() {
             <span
               className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow transition duration-150 ${
                 statusData.user.aiConsent ? "translate-x-5" : "translate-x-0"
+              }`}
+            />
+          </button>
+        </div>
+      </section>
+
+      {/* Kontrol Izin AI Membaca Chat */}
+      <section className="mb-4 p-4 rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold text-slate-800">
+              AI boleh membaca chat kita
+            </p>
+            <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
+              Butuh izin dua-duanya agar aktif.{" "}
+              {statusData.partner
+                ? `${statusData.partner.nickname}: ${
+                    statusData.partner.aiChatConsent ? "aktif" : "nonaktif"
+                  }.`
+                : ""}{" "}
+              Chat tersimpan di database, secara teknis bisa dibaca pembuat
+              website, dan jika izin aktif, potongan chat dikirim ke penyedia
+              AI pihak ketiga.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={statusData.user.aiChatConsent}
+            aria-label="AI boleh membaca chat kita"
+            disabled={chatConsentSaving}
+            onClick={() => void handleToggleAiChatConsent()}
+            className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-150 ${
+              statusData.user.aiChatConsent
+                ? isBlue
+                  ? "bg-blue-500"
+                  : "bg-pink-500"
+                : "bg-slate-300"
+            }`}
+          >
+            <span
+              className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow transition duration-150 ${
+                statusData.user.aiChatConsent ? "translate-x-5" : "translate-x-0"
               }`}
             />
           </button>

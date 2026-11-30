@@ -5,11 +5,17 @@ export interface CurhatClientMessage {
   content: string;
 }
 
+export type FactSourceType = "game" | "chat";
+
 export interface RetrievedFact {
   factId: string;
-  sessionId: number;
-  questionId: number;
-  mode: "kenal" | "jujur";
+  sourceType: FactSourceType;
+  sessionId?: number;
+  questionId?: number;
+  mode?: "kenal" | "jujur";
+  messageId?: number;
+  remembered?: boolean;
+  isNeighborContext?: boolean;
   questionText: string;
   respondentUserId: number;
   respondentNickname: string;
@@ -20,6 +26,7 @@ export interface RetrievedFact {
 
 export interface VerifiedCitation {
   factId: string;
+  sourceType: FactSourceType;
   questionText: string;
   respondentNickname: string;
   isCurrentUser: boolean;

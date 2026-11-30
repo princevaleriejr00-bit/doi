@@ -142,6 +142,7 @@ export async function runCurhatTurn(params: {
     seenIds.add(rawId);
     citations.push({
       factId: fact.factId,
+      sourceType: fact.sourceType,
       questionText: fact.questionText,
       respondentNickname: fact.respondentNickname,
       isCurrentUser: fact.isCurrentUser,

@@ -33,7 +33,7 @@ export async function GET(request: Request) {
 
   const availability = await checkCurhatAvailability();
   const partnerRes = await db.execute({
-    sql: "SELECT nickname, ai_consent FROM users WHERE id != ? ORDER BY id ASC LIMIT 1",
+    sql: "SELECT nickname, ai_consent, ai_chat_consent FROM users WHERE id != ? ORDER BY id ASC LIMIT 1",
     args: [user.userId],
   });
   const partner = partnerRes.rows[0];
@@ -48,11 +48,13 @@ export async function GET(request: Request) {
         nickname: user.nickname,
         theme: user.theme,
         aiConsent: user.aiConsent,
+        aiChatConsent: user.aiChatConsent,
       },
       partner: partner
         ? {
             nickname: String(partner.nickname),
             aiConsent: Number(partner.ai_consent ?? 0) === 1,
+            aiChatConsent: Number(partner.ai_chat_consent ?? 0) === 1,
           }
         : null,
     },

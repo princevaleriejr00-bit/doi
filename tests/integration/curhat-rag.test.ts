@@ -8,6 +8,11 @@ import { retrieveOpenFactsForUser } from "@/lib/curhat/retrieval";
 import { runCurhatTurn } from "@/lib/curhat/service";
 import type { AiRuntimeConfig } from "@/lib/ai";
 import { POST as consentPost } from "@/app/api/user/ai-consent/route";
+import {
+  sendMessage as sendChatMessage,
+  deleteMessage as deleteChatMessage,
+  toggleRemembered as toggleChatRemembered,
+} from "@/lib/chat/service";
 
 const mockAiConfig: AiRuntimeConfig = {
   geminiKeys: [{ slot: 1, apiKey: "gem-never-use" }],
@@ -212,10 +217,185 @@ describe("Curhat AI RAG, privacy, consent, and citation verification", () => {
     expect(sentBody).not.toContain("RAHASIA_SOAL_DISKIP");
 
     // Pastikan tidak ada teks curhat di seluruh tabel database
-    const tables = ["ai_usage", "ai_cooldowns", "answers", "rate_limits", "users", "sessions"];
+    const tables = ["ai_usage", "ai_cooldowns", "answers", "rate_limits", "users", "sessions", "messages"];
     for (const tbl of tables) {
       const rows = await db.execute(`SELECT * FROM ${tbl}`);
       expect(JSON.stringify(rows.rows)).not.toContain(secretCurhatText);
     }
+  });
+
+  it("enforces mutual ai_chat_consent, prioritizes FTS/remembered chat with neighbors, and excludes deleted messages", async () => {
+    setTestDbClient(db);
+
+    const t2 = await createSessionToken({
+      userId: u2.id,
+      nickname: u2.nickname,
+    });
+    const c2 = `session=${t2}`;
+
+    // Buat beberapa pesan chat
+    const r1 = await sendChatMessage({
+      senderId: u1.id,
+      clientId: "cid-1",
+      body: "Kamu udah makan siang belum hari ini?",
+      client: db,
+    });
+    const r2 = await sendChatMessage({
+      senderId: u2.id,
+      clientId: "cid-2",
+      body: "Belum nih, masih lembur di kantor sampai malam.",
+      client: db,
+    });
+    const r3 = await sendChatMessage({
+      senderId: u1.id,
+      clientId: "cid-3",
+      body: "Jangan lupa jaga kesehatan ya, nanti aku beliin teh hangat.",
+      client: db,
+    });
+    const rDeleted = await sendChatMessage({
+      senderId: u2.id,
+      clientId: "cid-4",
+      body: "RAHASIA_CHAT_DIHAPUS_LEMBUR",
+      client: db,
+    });
+    if (!r1.ok || !r2.ok || !r3.ok || !rDeleted.ok) {
+      throw new Error("Failed to seed chat messages");
+    }
+    const m1 = r1.message;
+    const m2 = r2.message;
+    const m3 = r3.message;
+    const mDeleted = rDeleted.message;
+
+    // Tandai m2 sebagai "Ingat ini" dan hapus mDeleted
+    await toggleChatRemembered({
+      messageId: m2.id,
+      userId: u2.id,
+      remembered: true,
+      client: db,
+    });
+    await deleteChatMessage({
+      messageId: mDeleted.id,
+      userId: u2.id,
+      client: db,
+    });
+
+    // Default kedua user ai_chat_consent = 0 -> 0 chat facts
+    const noConsentFacts = await retrieveOpenFactsForUser({
+      userId: u1.id,
+      query: "lembur kantor",
+      client: db,
+    });
+    expect(noConsentFacts.filter((f) => f.sourceType === "chat")).toHaveLength(0);
+
+    // Aktifkan aiChatConsent hanya untuk u1 -> TETAP 0 chat facts (wajib berdua!)
+    const u1ConsentRes = await consentPost(
+      new Request("http://localhost:3000/api/user/ai-consent", {
+        method: "POST",
+        headers: {
+          cookie: c1,
+          host: "localhost:3000",
+          origin: "http://localhost:3000",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ aiChatConsent: true }),
+      })
+    );
+    expect(u1ConsentRes.status).toBe(200);
+
+    const oneSidedFacts = await retrieveOpenFactsForUser({
+      userId: u1.id,
+      query: "lembur kantor",
+      client: db,
+    });
+    expect(oneSidedFacts.filter((f) => f.sourceType === "chat")).toHaveLength(0);
+
+    // Aktifkan aiChatConsent untuk u2 juga -> chat facts sekarang boleh masuk
+    const u2ConsentRes = await consentPost(
+      new Request("http://localhost:3000/api/user/ai-consent", {
+        method: "POST",
+        headers: {
+          cookie: c2,
+          host: "localhost:3000",
+          origin: "http://localhost:3000",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ aiChatConsent: true }),
+      })
+    );
+    expect(u2ConsentRes.status).toBe(200);
+
+    const mutualFacts = await retrieveOpenFactsForUser({
+      userId: u1.id,
+      query: "lembur kantor",
+      client: db,
+    });
+    const chatFacts = mutualFacts.filter((f) => f.sourceType === "chat");
+    expect(chatFacts.length).toBeGreaterThanOrEqual(2);
+    expect(chatFacts.some((f) => f.messageId === m2.id && f.remembered === true)).toBe(true);
+    // Pesan tetangga (m1 / m3) ikut terbawa untuk menjaga konteks
+    expect(
+      chatFacts.some((f) => f.messageId === m1.id || f.messageId === m3.id)
+    ).toBe(true);
+    // Pesan yang sudah dihapus tidak pernah muncul (baik via FTS5 maupun fallback)
+    expect(JSON.stringify(chatFacts)).not.toContain("RAHASIA_CHAT_DIHAPUS_LEMBUR");
+    expect(chatFacts.some((f) => f.messageId === mDeleted.id)).toBe(false);
+
+    // Uji runCurhatTurn dengan sitasi chat + tolak factId chat fiktif
+    const mockFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          model: "nvidia/nemotron-3-super-120b-a12b:free",
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  reply: "Kelihatannya dia lagi capek karena lembur di kantor.",
+                  used_fact_ids: [`chat:${m2.id}`, "chat:999999"],
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+
+    const turn = await runCurhatTurn({
+      userId: u1.id,
+      userNickname: u1.nickname,
+      messages: [{ role: "user", content: "Kenapa dia belakangan sibuk terus ya?" }],
+      actionMode: "chat",
+      deps: { fetchImpl: mockFetch, sleep: async () => {} },
+      configOverride: mockAiConfig,
+      client: db,
+    });
+
+    expect(turn.ok).toBe(true);
+    if (turn.ok) {
+      expect(turn.citations).toHaveLength(1);
+      expect(turn.citations[0].factId).toBe(`chat:${m2.id}`);
+      expect(turn.citations[0].sourceType).toBe("chat");
+      expect(turn.citations[0].answerText).toContain("lembur di kantor");
+    }
+
+    // Matikan consent u1 -> langsung berlaku pada request berikutnya
+    await consentPost(
+      new Request("http://localhost:3000/api/user/ai-consent", {
+        method: "POST",
+        headers: {
+          cookie: c1,
+          host: "localhost:3000",
+          origin: "http://localhost:3000",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ aiChatConsent: false }),
+      })
+    );
+
+    const revokedFacts = await retrieveOpenFactsForUser({
+      userId: u1.id,
+      query: "lembur kantor",
+      client: db,
+    });
+    expect(revokedFacts.filter((f) => f.sourceType === "chat")).toHaveLength(0);
   });
 });
