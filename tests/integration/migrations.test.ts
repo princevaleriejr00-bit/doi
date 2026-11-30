@@ -52,9 +52,15 @@ describe("versioned database migrations", () => {
         "ai_cooldowns",
         "question_gen_locks",
         "rate_limits",
+        "messages",
+        "chat_reads",
+        "push_subscriptions",
         "schema_migrations",
       ])
     );
+
+    const chatConsentRes = await client.execute("SELECT ai_chat_consent FROM users");
+    expect(Number(chatConsentRes.rows[0].ai_chat_consent)).toBe(0);
 
     client.close();
   });
@@ -84,6 +90,38 @@ describe("versioned database migrations", () => {
     });
     expect(ftsRes.rows).toHaveLength(1);
     expect(String(ftsRes.rows[0].answer_text)).toBe("Teh hangat");
+
+    client.close();
+  });
+
+  it("populates messages_fts on insert and removes entry when message is soft-deleted", async () => {
+    const client = createClient({ url: ":memory:" });
+    await runMigrations(client);
+
+    await client.execute({
+      sql: "INSERT INTO users (nickname, pin_hash) VALUES (?, ?)",
+      args: ["Prince", "h1"],
+    });
+
+    await client.execute({
+      sql: "INSERT INTO messages (sender_id, client_id, body) VALUES (1, 'c1', 'Aku kangen makan bakso malam ini')",
+    });
+
+    const ftsBefore = await client.execute({
+      sql: "SELECT message_id, body FROM messages_fts WHERE messages_fts MATCH ?",
+      args: ["bakso"],
+    });
+    expect(ftsBefore.rows).toHaveLength(1);
+
+    await client.execute({
+      sql: "UPDATE messages SET deleted_at = CURRENT_TIMESTAMP, body = '', remembered = 0 WHERE id = 1",
+    });
+
+    const ftsAfter = await client.execute({
+      sql: "SELECT message_id, body FROM messages_fts WHERE messages_fts MATCH ?",
+      args: ["bakso"],
+    });
+    expect(ftsAfter.rows).toHaveLength(0);
 
     client.close();
   });
