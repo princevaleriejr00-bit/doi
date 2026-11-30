@@ -16,6 +16,7 @@ import {
   getPartnerLastRead,
   getMessageStateFlags,
 } from "@/lib/chat/service";
+import { sendPartnerPushNotification } from "@/lib/push/service";
 import { consumeRateLimit } from "@/lib/rate-limit";
 
 const SEND_RATE_LIMIT_MAX = 30;
@@ -147,6 +148,14 @@ export async function POST(request: Request) {
           { error: result.error },
           { status: result.status, headers: NO_STORE_HEADERS }
         );
+      }
+
+      if (!result.deduplicated) {
+        // Kirim Web Push secara aman; gagal kirim tidak menggagalkan pesan
+        await sendPartnerPushNotification({
+          senderId: user.userId,
+          senderNickname: user.nickname,
+        }).catch(() => undefined);
       }
 
       return NextResponse.json(

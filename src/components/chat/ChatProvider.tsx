@@ -11,6 +11,21 @@ import {
 } from "react";
 import { usePathname } from "next/navigation";
 import type { ApiMessage } from "@/lib/chat/types";
+import {
+  isIosDevice,
+  isPushApiSupported,
+  isStandaloneDisplayMode,
+  urlBase64ToUint8Array,
+} from "@/lib/push/client";
+
+export type PushUiStatus =
+  | "loading"
+  | "unsupported"
+  | "ios_install_required"
+  | "server_disabled"
+  | "denied"
+  | "prompt"
+  | "subscribed";
 
 export interface ChatUser {
   userId: number;
@@ -64,6 +79,12 @@ interface ChatContextValue {
   ) => void;
   applyExternalGameSync: (state: unknown) => void;
   triggerSyncNow: () => Promise<void>;
+  /** Web Push */
+  pushStatus: PushUiStatus;
+  pushBusy: boolean;
+  pushMessage: string | null;
+  enablePushNotifications: () => Promise<void>;
+  disablePushNotifications: () => Promise<void>;
 }
 
 const ChatContext = createContext<ChatContextValue | null>(null);
@@ -172,6 +193,9 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<ChatToastItem | null>(null);
   const [draftText, setDraftText] = useState("");
   const [offlineQueueLength, setOfflineQueueLength] = useState(0);
+  const [pushStatus, setPushStatus] = useState<PushUiStatus>("loading");
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushMessage, setPushMessage] = useState<string | null>(null);
 
   const offlineQueueRef = useRef<QueuedMessage[]>([]);
   const lastKnownIdRef = useRef(0);
@@ -691,6 +715,222 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     await syncNow();
   }, [syncNow]);
 
+  // ─── Web Push & Deep Link ?chat=open ────────────────────────
+  const detectPushStatus = useCallback(async () => {
+    if (typeof window === "undefined" || !user) return;
+
+    if (isIosDevice() && !isStandaloneDisplayMode()) {
+      setPushStatus("ios_install_required");
+      return;
+    }
+
+    if (!isPushApiSupported()) {
+      setPushStatus("unsupported");
+      return;
+    }
+
+    if (Notification.permission === "denied") {
+      setPushStatus("denied");
+      return;
+    }
+
+    try {
+      const reg = await navigator.serviceWorker.register("/sw.js", {
+        scope: "/",
+        updateViaCache: "none",
+      });
+      const existingSub = await reg.pushManager.getSubscription();
+      const qs = existingSub
+        ? `?endpoint=${encodeURIComponent(existingSub.endpoint)}`
+        : "";
+      const res = await fetch(`/api/push/subscribe${qs}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        setPushStatus("server_disabled");
+        return;
+      }
+      const data = (await res.json()) as {
+        enabled: boolean;
+        subscribed: boolean;
+      };
+      if (!data.enabled) {
+        setPushStatus("server_disabled");
+        return;
+      }
+      if (existingSub && data.subscribed) {
+        setPushStatus("subscribed");
+      } else {
+        setPushStatus("prompt");
+      }
+    } catch {
+      setPushStatus("unsupported");
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (!user) return;
+    const timer = setTimeout(() => {
+      void detectPushStatus();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [user, detectPushStatus]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("chat") === "open" && user) {
+      const openTimer = setTimeout(() => {
+        handleSetPanelOpen(true);
+        params.delete("chat");
+        const nextQuery = params.toString();
+        const nextUrl = `${window.location.pathname}${
+          nextQuery ? `?${nextQuery}` : ""
+        }${window.location.hash}`;
+        window.history.replaceState({}, "", nextUrl);
+      }, 0);
+      return () => clearTimeout(openTimer);
+    }
+  }, [user, pathname, handleSetPanelOpen]);
+
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
+      return;
+    }
+    const handleSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === "OPEN_CHAT") {
+        handleSetPanelOpen(true);
+      }
+    };
+    navigator.serviceWorker.addEventListener("message", handleSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener("message", handleSwMessage);
+    };
+  }, [handleSetPanelOpen]);
+
+  const enablePushNotifications = useCallback(async () => {
+    if (!user || pushBusy) return;
+    setPushMessage(null);
+
+    if (isIosDevice() && !isStandaloneDisplayMode()) {
+      setPushStatus("ios_install_required");
+      return;
+    }
+
+    if (!isPushApiSupported()) {
+      setPushStatus("unsupported");
+      setPushMessage("Browser ini belum mendukung notifikasi push.");
+      return;
+    }
+
+    setPushBusy(true);
+    try {
+      const serverRes = await fetch("/api/push/subscribe", {
+        cache: "no-store",
+      });
+      if (!serverRes.ok) {
+        setPushMessage("Gagal memeriksa konfigurasi notifikasi server.");
+        return;
+      }
+      const serverData = (await serverRes.json()) as {
+        enabled: boolean;
+        vapidPublicKey: string | null;
+      };
+      if (!serverData.enabled || !serverData.vapidPublicKey) {
+        setPushStatus("server_disabled");
+        setPushMessage("Notifikasi push belum diaktifkan di server.");
+        return;
+      }
+
+      // Minta izin HANYA saat pengguna menekan tombol Aktifkan notifikasi
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        setPushStatus(permission === "denied" ? "denied" : "prompt");
+        setPushMessage(
+          permission === "denied"
+            ? "Izin notifikasi ditolak browser. Chat tetap berfungsi normal."
+            : "Izin notifikasi belum diberikan."
+        );
+        return;
+      }
+
+      const reg = await navigator.serviceWorker.register("/sw.js", {
+        scope: "/",
+        updateViaCache: "none",
+      });
+      await navigator.serviceWorker.ready;
+
+      const sub =
+        (await reg.pushManager.getSubscription()) ??
+        (await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(
+            serverData.vapidPublicKey
+          ),
+        }));
+
+      const jsonSub = sub.toJSON();
+      const endpoint = sub.endpoint;
+      const p256dh = jsonSub.keys?.p256dh;
+      const auth = jsonSub.keys?.auth;
+
+      if (!endpoint || !p256dh || !auth) {
+        setPushMessage("Browser gagal membuat kunci notifikasi.");
+        return;
+      }
+
+      const saveRes = await fetch("/api/push/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          endpoint,
+          keys: { p256dh, auth },
+        }),
+      });
+
+      if (!saveRes.ok) {
+        setPushMessage("Gagal menyimpan langganan notifikasi.");
+        return;
+      }
+
+      setPushStatus("subscribed");
+      setPushMessage("Notifikasi push aktif!");
+    } catch {
+      setPushMessage("Tidak dapat mengaktifkan notifikasi di perangkat ini.");
+    } finally {
+      setPushBusy(false);
+    }
+  }, [user, pushBusy]);
+
+  const disablePushNotifications = useCallback(async () => {
+    if (pushBusy) return;
+    setPushBusy(true);
+    setPushMessage(null);
+    try {
+      let endpoint: string | undefined;
+      if ("serviceWorker" in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration("/");
+        const sub = await reg?.pushManager.getSubscription();
+        if (sub) {
+          endpoint = sub.endpoint;
+          await sub.unsubscribe().catch(() => undefined);
+        }
+      }
+      await fetch("/api/push/subscribe", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(endpoint ? { endpoint } : {}),
+      });
+      setPushStatus("prompt");
+      setPushMessage("Notifikasi push dimatikan di perangkat ini.");
+    } catch {
+      setPushMessage("Gagal mematikan notifikasi.");
+    } finally {
+      setPushBusy(false);
+    }
+  }, [pushBusy]);
+
   const sendMessage = useCallback(
     async (body: string) => {
       if (!user) return;
@@ -872,6 +1112,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         registerActiveGameSession,
         applyExternalGameSync,
         triggerSyncNow,
+        pushStatus,
+        pushBusy,
+        pushMessage,
+        enablePushNotifications,
+        disablePushNotifications,
       }}
     >
       {children}

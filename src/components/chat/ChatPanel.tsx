@@ -31,6 +31,11 @@ export function ChatPanel() {
     offlineQueueLength,
     notificationsEnabled,
     setNotificationsEnabled,
+    pushStatus,
+    pushBusy,
+    pushMessage,
+    enablePushNotifications,
+    disablePushNotifications,
     draftText,
     setDraftText,
     clearDraft,
@@ -38,6 +43,7 @@ export function ChatPanel() {
 
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [busyMessageId, setBusyMessageId] = useState<number | null>(null);
+  const [showNotifDrawer, setShowNotifDrawer] = useState(false);
   const [viewportStyle, setViewportStyle] = useState<{
     bottomOffsetPx: number;
     maxHeightPx: number | null;
@@ -247,20 +253,21 @@ export function ChatPanel() {
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
-            onClick={() => setNotificationsEnabled(!notificationsEnabled)}
-            title={
-              notificationsEnabled
-                ? "Matikan suara & getar"
-                : "Nyalakan suara & getar"
-            }
-            aria-label={
-              notificationsEnabled
-                ? "Matikan suara dan getar chat"
-                : "Nyalakan suara dan getar chat"
-            }
-            className="text-xs px-2 py-1.5 rounded-lg text-slate-500 hover:bg-slate-100 min-h-[36px]"
+            onClick={() => setShowNotifDrawer((v) => !v)}
+            title="Pengaturan notifikasi"
+            aria-label="Pengaturan notifikasi chat"
+            aria-expanded={showNotifDrawer}
+            className={`text-xs px-2.5 py-1.5 rounded-lg min-h-[36px] transition-colors ${
+              showNotifDrawer
+                ? "bg-blue-50 text-blue-700 font-medium"
+                : "text-slate-600 hover:bg-slate-100"
+            }`}
           >
-            {notificationsEnabled ? "🔔" : "🔕"}
+            {pushStatus === "subscribed"
+              ? "🔔 Aktif"
+              : notificationsEnabled
+              ? "🔔 Notif"
+              : "🔕 Notif"}
           </button>
 
           <button
@@ -273,6 +280,99 @@ export function ChatPanel() {
           </button>
         </div>
       </header>
+
+      {/* Pengaturan notifikasi (suara/getar + Web Push + petunjuk iOS) */}
+      {showNotifDrawer && (
+        <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 text-xs flex flex-col gap-2.5 shrink-0">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-slate-700 font-medium">
+              Suara & getar dalam website
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={notificationsEnabled}
+              onClick={() => setNotificationsEnabled(!notificationsEnabled)}
+              className={`px-2.5 py-1 rounded-full font-medium transition-colors ${
+                notificationsEnabled
+                  ? "bg-blue-500 text-white"
+                  : "bg-slate-200 text-slate-600"
+              }`}
+            >
+              {notificationsEnabled ? "Nyala" : "Mati"}
+            </button>
+          </div>
+
+          <div className="pt-2 border-t border-slate-200 flex flex-col gap-1.5">
+            {pushStatus === "ios_install_required" && (
+              <p className="text-slate-600 leading-relaxed">
+                <strong>Pengguna iPhone/iPad:</strong> notifikasi saat website
+                ditutup butuh aplikasi ditambahkan ke Layar Utama dulu. Ketuk{" "}
+                <strong>Bagikan (Share)</strong> di Safari, pilih{" "}
+                <strong>Tambahkan ke Layar Utama</strong>, lalu buka lagi dari
+                ikon Layar Utama untuk mengaktifkan notifikasi.
+              </p>
+            )}
+
+            {pushStatus === "denied" && (
+              <p className="text-amber-700 leading-relaxed">
+                Izin notifikasi diblokir browser. Kamu bisa ubah di pengaturan
+                situs browser. Chat tetap berjalan normal.
+              </p>
+            )}
+
+            {pushStatus === "unsupported" && (
+              <p className="text-slate-500 leading-relaxed">
+                Browser ini belum mendukung Web Push. Chat & notifikasi dalam
+                website tetap berfungsi.
+              </p>
+            )}
+
+            {pushStatus === "server_disabled" && (
+              <p className="text-slate-500 leading-relaxed">
+                Notifikasi saat website ditutup belum dikonfigurasi di server.
+                Chat tetap berfungsi normal.
+              </p>
+            )}
+
+            {(pushStatus === "prompt" || pushStatus === "loading") && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-600">
+                  Terima notif &ldquo;Pesan baru&rdquo; saat web ditutup
+                </span>
+                <button
+                  type="button"
+                  disabled={pushBusy || pushStatus === "loading"}
+                  onClick={() => void enablePushNotifications()}
+                  className="px-3 py-1.5 rounded-lg bg-blue-500 hover:bg-blue-600 text-white font-medium shrink-0 disabled:opacity-50"
+                >
+                  {pushBusy ? "Memproses..." : "Aktifkan notifikasi"}
+                </button>
+              </div>
+            )}
+
+            {pushStatus === "subscribed" && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-green-700 font-medium">
+                  Notifikasi push aktif di perangkat ini ✓
+                </span>
+                <button
+                  type="button"
+                  disabled={pushBusy}
+                  onClick={() => void disablePushNotifications()}
+                  className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white text-slate-600 hover:bg-slate-100 shrink-0 disabled:opacity-50"
+                >
+                  Matikan
+                </button>
+              </div>
+            )}
+
+            {pushMessage && (
+              <p className="text-[11px] text-slate-600">{pushMessage}</p>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Daftar pesan */}
       <div

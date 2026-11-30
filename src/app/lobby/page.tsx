@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import type { QuestionMode } from "@/lib/questions/validator";
+import { getActivePushEndpoint } from "@/lib/push/client";
 
 interface User {
   userId: number;
@@ -129,7 +130,17 @@ export default function LobbyPage() {
   const handleLogout = async () => {
     setLoggingOut(true);
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
+      const endpoint = await getActivePushEndpoint();
+      if ("serviceWorker" in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration("/");
+        const sub = await reg?.pushManager.getSubscription();
+        await sub?.unsubscribe().catch(() => undefined);
+      }
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(endpoint ? { endpoint } : {}),
+      });
       window.dispatchEvent(new Event("berdua:auth-changed"));
       router.push("/login");
       router.refresh();

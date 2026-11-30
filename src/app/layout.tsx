@@ -13,6 +13,15 @@ const inter = Inter({
 export const metadata: Metadata = {
   title: "Berdua",
   description: "Website privat untuk kita berdua 💙💗",
+  icons: {
+    icon: "/icon-192.png",
+    apple: "/apple-touch-icon.png",
+  },
+  appleWebApp: {
+    capable: true,
+    title: "Berdua",
+    statusBarStyle: "default",
+  },
   robots: {
     index: false,
     follow: false,
