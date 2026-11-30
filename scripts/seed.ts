@@ -3,6 +3,7 @@ import * as readline from "node:readline";
 import { loadEnvFiles } from "./env-loader";
 import { createTursoClientFromEnv } from "../src/lib/db-core";
 import { runMigrations } from "../src/lib/migrations";
+import { seedFallbackQuestions } from "../src/lib/questions/seed-bank";
 import { BCRYPT_SALT_ROUNDS, PIN_LENGTH } from "../src/lib/constants";
 
 function askText(question: string): Promise<string> {
@@ -134,8 +135,13 @@ async function main() {
     console.log(`Akun "${nickname}" berhasil disimpan.\n`);
   }
 
+  const qSeed = await seedFallbackQuestions(client);
+  console.log(
+    `Soal cadangan: +${qSeed.insertedKenal} kenal, +${qSeed.insertedJujur} jujur.`
+  );
+
   client.close();
-  console.log("Seed akun selesai.");
+  console.log("Seed akun & soal selesai.");
 }
 
 main().catch((err) => {
