@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import type { QuestionMode } from "@/lib/questions/validator";
 import { getActivePushEndpoint } from "@/lib/push/client";
+import { CurhatLogo } from "@/components/curhat/CurhatLogo";
 
 interface User {
   userId: number;
@@ -309,9 +310,7 @@ export default function LobbyPage() {
           "
         >
           <div className="flex items-start gap-4">
-            <span className="text-2xl mt-0.5" aria-hidden="true">
-              🫂
-            </span>
+            <CurhatLogo size="sm" className="mt-0.5" />
             <div className="flex-1">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-semibold text-base text-slate-900">
