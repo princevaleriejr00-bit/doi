@@ -6,6 +6,9 @@ import type { QuestionMode } from "@/lib/questions/validator";
 import { getActivePushEndpoint } from "@/lib/push/client";
 import { CurhatLogo } from "@/components/curhat/CurhatLogo";
 
+// Ubah ke true saat Curhat AI siap ditampilkan lagi di halaman Lobby
+const SHOW_CURHAT_AI_IN_LOBBY = false;
+
 interface User {
   userId: number;
   nickname: string;
@@ -300,32 +303,34 @@ export default function LobbyPage() {
           </div>
         </button>
 
-        <button
-          type="button"
-          onClick={() => router.push("/curhat")}
-          className="
-            text-left p-5 rounded-2xl border-2 border-slate-200 bg-white
-            hover:border-blue-300 hover:bg-slate-50 hover:shadow-sm
-            transition-all duration-150 cursor-pointer
-          "
-        >
-          <div className="flex items-start gap-4">
-            <CurhatLogo size="sm" className="mt-0.5" />
-            <div className="flex-1">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="font-semibold text-base text-slate-900">
-                  Curhat AI
-                </h2>
-                <span className="text-xs bg-slate-100 text-slate-700 px-2.5 py-0.5 rounded-full font-medium">
-                  Privat
-                </span>
+        {SHOW_CURHAT_AI_IN_LOBBY && (
+          <button
+            type="button"
+            onClick={() => router.push("/curhat")}
+            className="
+              text-left p-5 rounded-2xl border-2 border-slate-200 bg-white
+              hover:border-blue-300 hover:bg-slate-50 hover:shadow-sm
+              transition-all duration-150 cursor-pointer
+            "
+          >
+            <div className="flex items-start gap-4">
+              <CurhatLogo size="sm" className="mt-0.5" />
+              <div className="flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-semibold text-base text-slate-900">
+                    Curhat AI
+                  </h2>
+                  <span className="text-xs bg-slate-100 text-slate-700 px-2.5 py-0.5 rounded-full font-medium">
+                    Privat
+                  </span>
+                </div>
+                <p className="text-sm text-slate-500 mt-1 leading-relaxed">
+                  Ngobrol pribadi sama AI yang dengerin kamu
+                </p>
               </div>
-              <p className="text-sm text-slate-500 mt-1 leading-relaxed">
-                Ngobrol pribadi sama AI yang dengerin kamu
-              </p>
             </div>
-          </div>
-        </button>
+          </button>
+        )}
       </div>
 
       {/* Footer */}
