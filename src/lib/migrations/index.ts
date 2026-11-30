@@ -1,0 +1,53 @@
+import type { Client } from "@libsql/client";
+import type { Migration } from "./types";
+import { v001InitialSchema } from "./v001_initial_schema";
+import { v002AiAndPrivacy } from "./v002_ai_and_privacy";
+import { v003AnswersFts } from "./v003_answers_fts";
+
+export const MIGRATIONS: Migration[] = [
+  v001InitialSchema,
+  v002AiAndPrivacy,
+  v003AnswersFts,
+];
+
+export interface MigrationResult {
+  applied: number[];
+  currentVersion: number;
+}
+
+export async function runMigrations(client: Client): Promise<MigrationResult> {
+  await client.execute(
+    `CREATE TABLE IF NOT EXISTS schema_migrations (
+      version INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )`
+  );
+
+  const existing = await client.execute(
+    "SELECT version FROM schema_migrations ORDER BY version ASC"
+  );
+  const appliedSet = new Set(existing.rows.map((r) => Number(r.version)));
+
+  const appliedNow: number[] = [];
+
+  for (const migration of MIGRATIONS) {
+    if (appliedSet.has(migration.version)) continue;
+
+    await migration.up(client);
+    await client.execute({
+      sql: "INSERT INTO schema_migrations (version, name) VALUES (?, ?)",
+      args: [migration.version, migration.name],
+    });
+    appliedNow.push(migration.version);
+    appliedSet.add(migration.version);
+  }
+
+  const maxVersion =
+    appliedSet.size > 0 ? Math.max(...Array.from(appliedSet)) : 0;
+
+  return {
+    applied: appliedNow,
+    currentVersion: maxVersion,
+  };
+}

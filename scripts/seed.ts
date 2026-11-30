@@ -1,176 +1,144 @@
-import { createClient } from "@libsql/client";
-import { hash } from "bcrypt";
-import * as readline from "readline";
+import bcrypt from "bcrypt";
+import * as readline from "node:readline";
+import { loadEnvFiles } from "./env-loader";
+import { createTursoClientFromEnv } from "../src/lib/db-core";
+import { runMigrations } from "../src/lib/migrations";
+import { BCRYPT_SALT_ROUNDS, PIN_LENGTH } from "../src/lib/constants";
 
-// --- Koneksi database ---
-// Baca dari .env.local atau env variable langsung
-import "dotenv/config";
-
-const db = createClient({
-  url: process.env.TURSO_DATABASE_URL!,
-  authToken: process.env.TURSO_AUTH_TOKEN!,
-});
-
-// --- Helper readline ---
-function ask(question: string, hidden = false): Promise<string> {
+function askText(question: string): Promise<string> {
   const rl = readline.createInterface({
     input: process.stdin,
     output: process.stdout,
   });
 
   return new Promise((resolve) => {
-    if (hidden) {
-      // Untuk PIN, sembunyikan input
-      process.stdout.write(question);
-      const stdin = process.stdin;
-      const wasRaw = stdin.isRaw;
-      if (stdin.setRawMode) stdin.setRawMode(true);
-      stdin.resume();
+    rl.question(question, (answer) => {
+      rl.close();
+      resolve(answer.trim());
+    });
+  });
+}
 
-      let input = "";
-      const onData = (char: Buffer) => {
-        const c = char.toString();
-        if (c === "\n" || c === "\r") {
+function askSecret(question: string): Promise<string> {
+  if (!process.stdin.isTTY) {
+    return askText(question);
+  }
+
+  return new Promise((resolve) => {
+    process.stdout.write(question);
+    const stdin = process.stdin;
+    const wasRaw = stdin.isRaw;
+    stdin.setRawMode(true);
+    stdin.resume();
+
+    let input = "";
+    const onData = (chunk: Buffer) => {
+      const str = chunk.toString("utf8");
+      for (const ch of str) {
+        if (ch === "\n" || ch === "\r") {
           stdin.removeListener("data", onData);
-          if (stdin.setRawMode) stdin.setRawMode(wasRaw ?? false);
+          stdin.setRawMode(Boolean(wasRaw));
+          stdin.pause();
           process.stdout.write("\n");
-          rl.close();
-          resolve(input);
-        } else if (c === "\u0003") {
-          // Ctrl+C
-          process.exit();
-        } else if (c === "\u007F" || c === "\b") {
-          // Backspace
+          resolve(input.trim());
+          return;
+        }
+        if (ch === "\u0003") {
+          stdin.setRawMode(Boolean(wasRaw));
+          process.stdout.write("\nDibatalkan.\n");
+          process.exit(1);
+        }
+        if (ch === "\u007F" || ch === "\b") {
           if (input.length > 0) {
             input = input.slice(0, -1);
             process.stdout.write("\b \b");
           }
-        } else {
-          input += c;
+        } else if (ch >= " ") {
+          input += ch;
           process.stdout.write("*");
         }
-      };
-      stdin.on("data", onData);
-    } else {
-      rl.question(question, (answer) => {
-        rl.close();
-        resolve(answer);
-      });
-    }
+      }
+    };
+
+    stdin.on("data", onData);
   });
 }
 
-function validatePin(pin: string): boolean {
-  return /^\d{6}$/.test(pin);
+function isValidNickname(name: string): boolean {
+  return name.length >= 1 && name.length <= 40;
 }
 
-// --- SQL: Buat semua tabel ---
-const CREATE_TABLES = `
-CREATE TABLE IF NOT EXISTS users (
-  id INTEGER PRIMARY KEY,
-  nickname TEXT NOT NULL UNIQUE,
-  pin_hash TEXT NOT NULL,
-  failed_attempts INTEGER NOT NULL DEFAULT 0,
-  locked_until TEXT
-);
+function isValidPin(pin: string): boolean {
+  return new RegExp(`^\\d{${PIN_LENGTH}}$`).test(pin);
+}
 
-CREATE TABLE IF NOT EXISTS questions (
-  id INTEGER PRIMARY KEY,
-  mode TEXT NOT NULL CHECK (mode IN ('kenal', 'jujur')),
-  text TEXT NOT NULL UNIQUE,
-  options TEXT,
-  level INTEGER,
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE IF NOT EXISTS sessions (
-  id INTEGER PRIMARY KEY,
-  mode TEXT NOT NULL CHECK (mode IN ('kenal', 'jujur')),
-  status TEXT NOT NULL CHECK (status IN ('waiting', 'playing', 'finished')),
-  current_position INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE IF NOT EXISTS session_players (
-  session_id INTEGER NOT NULL REFERENCES sessions(id),
-  user_id INTEGER NOT NULL REFERENCES users(id),
-  ready INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (session_id, user_id)
-);
-
-CREATE TABLE IF NOT EXISTS session_questions (
-  session_id INTEGER NOT NULL REFERENCES sessions(id),
-  question_id INTEGER NOT NULL REFERENCES questions(id),
-  position INTEGER NOT NULL,
-  skipped INTEGER NOT NULL DEFAULT 0,
-  PRIMARY KEY (session_id, question_id)
-);
-
-CREATE TABLE IF NOT EXISTS answers (
-  session_id INTEGER NOT NULL REFERENCES sessions(id),
-  question_id INTEGER NOT NULL REFERENCES questions(id),
-  user_id INTEGER NOT NULL REFERENCES users(id),
-  answer TEXT NOT NULL,
-  guess TEXT,
-  done INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (session_id, question_id, user_id)
-);
-`;
-
-// --- Main ---
 async function main() {
-  console.log("🗄️  Membuat tabel database...\n");
+  loadEnvFiles();
+  const client = createTursoClientFromEnv();
 
-  // Jalankan tiap CREATE TABLE satu-satu (Turso tidak support multi-statement batch dengan execute)
-  const statements = CREATE_TABLES.split(";")
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0);
+  console.log("Menjalankan migrasi database...");
+  await runMigrations(client);
 
-  for (const sql of statements) {
-    await db.execute(sql);
+  const existingRes = await client.execute(
+    "SELECT id, nickname FROM users ORDER BY id ASC"
+  );
+
+  if (existingRes.rows.length >= 2) {
+    console.log(
+      `Sudah ada ${existingRes.rows.length} akun terdaftar (${existingRes.rows
+        .map((r) => String(r.nickname))
+        .join(", ")}). Tidak menambah akun baru.`
+    );
+    client.close();
+    return;
   }
 
-  console.log("✅ Semua tabel berhasil dibuat!\n");
+  const needed = 2 - existingRes.rows.length;
+  console.log(`\nMembuat ${needed} akun pengguna (nama dan PIN tidak disimpan di kode).\n`);
 
-  // --- Seed 2 akun ---
-  const accounts = ["Prince", "Alpiyanti"];
+  for (let i = existingRes.rows.length + 1; i <= 2; i++) {
+    const envName = process.env[`SEED_USER_${i}_NAME`]?.trim();
+    const envPin = process.env[`SEED_USER_${i}_PIN`]?.trim();
 
-  for (const nickname of accounts) {
-    // Cek apakah sudah ada
-    const existing = await db.execute({
-      sql: "SELECT id FROM users WHERE nickname = ?",
+    let nickname = envName ?? "";
+    while (!isValidNickname(nickname)) {
+      nickname = await askText(`Masukkan nama panggilan akun ${i}: `);
+      if (!isValidNickname(nickname)) {
+        console.log("Nama harus 1-40 karakter.");
+      }
+    }
+
+    const dup = await client.execute({
+      sql: "SELECT id FROM users WHERE LOWER(nickname) = LOWER(?)",
       args: [nickname],
     });
-
-    if (existing.rows.length > 0) {
-      console.log(`⏭️  Akun "${nickname}" sudah ada, dilewati.\n`);
+    if (dup.rows.length > 0) {
+      console.log(`Akun "${nickname}" sudah ada, dilewati.`);
       continue;
     }
 
-    console.log(`👤 Buat akun: ${nickname}`);
-    let pin = "";
-    while (true) {
-      pin = await ask(`   Masukkan PIN 6 digit untuk ${nickname}: `, true);
-      if (validatePin(pin)) break;
-      console.log("   ❌ PIN harus tepat 6 digit angka. Coba lagi.");
+    let pin = envPin ?? "";
+    while (!isValidPin(pin)) {
+      pin = await askSecret(`Masukkan PIN ${PIN_LENGTH} digit untuk ${nickname}: `);
+      if (!isValidPin(pin)) {
+        console.log(`PIN harus tepat ${PIN_LENGTH} digit angka. Coba lagi.`);
+      }
     }
 
-    const pinHash = await hash(pin, 10);
-
-    await db.execute({
+    const pinHash = await bcrypt.hash(pin, BCRYPT_SALT_ROUNDS);
+    await client.execute({
       sql: "INSERT INTO users (nickname, pin_hash) VALUES (?, ?)",
       args: [nickname, pinHash],
     });
 
-    console.log(`   ✅ Akun "${nickname}" berhasil dibuat!\n`);
+    console.log(`Akun "${nickname}" berhasil disimpan.\n`);
   }
 
-  console.log("🎉 Seed selesai! Database siap dipakai.\n");
-  process.exit(0);
+  client.close();
+  console.log("Seed akun selesai.");
 }
 
 main().catch((err) => {
-  console.error("❌ Error:", err);
+  console.error("Gagal menjalankan seed:", err);
   process.exit(1);
 });
