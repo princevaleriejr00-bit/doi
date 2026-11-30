@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
+import type { QuestionMode } from "@/lib/questions/validator";
 
 interface User {
   userId: number;
@@ -10,72 +11,76 @@ interface User {
   theme: "blue" | "pink";
 }
 
-const MODES = [
-  {
-    id: "kenal",
-    emoji: "🧠",
-    title: "Seberapa Kenal",
-    desc: "Tebak jawaban pasangan — 10 soal pilihan ganda",
-  },
-  {
-    id: "jujur",
-    emoji: "💬",
-    title: "Kotak Jujur",
-    desc: "Jawab pertanyaan terbuka bareng — 5 soal",
-  },
-  {
-    id: "curhat",
-    emoji: "🫂",
-    title: "Curhat AI",
-    desc: "Ngobrol pribadi sama AI yang dengerin kamu",
-  },
-];
+interface ActiveSessionInfo {
+  id: number;
+  mode: QuestionMode;
+  status: "waiting" | "playing" | "finished";
+}
 
 export default function LobbyPage() {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
+  const [activeSession, setActiveSession] = useState<ActiveSessionInfo | null>(
+    null
+  );
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [joiningMode, setJoiningMode] = useState<QuestionMode | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
 
-  const fetchMe = useCallback(async (): Promise<User | null> => {
-    const res = await fetch("/api/auth/me", { cache: "no-store" });
-    if (res.status === 401) {
-      return null;
+  const fetchLobbyData = useCallback(async () => {
+    const [meRes, activeRes] = await Promise.all([
+      fetch("/api/auth/me", { cache: "no-store" }),
+      fetch("/api/sessions/active", { cache: "no-store" }),
+    ]);
+
+    if (meRes.status === 401) {
+      return { unauthenticated: true as const };
     }
-    if (!res.ok) {
+    if (!meRes.ok) {
       throw new Error("Gagal memuat profil");
     }
-    return (await res.json()) as User;
+
+    const meData = (await meRes.json()) as User;
+    let active: ActiveSessionInfo | null = null;
+    if (activeRes.ok) {
+      const activeJson = await activeRes.json();
+      active = activeJson.activeSession ?? null;
+    }
+
+    return { unauthenticated: false as const, user: meData, active };
   }, []);
 
-  const handleRetryMe = useCallback(async () => {
+  const handleRetry = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
-      const data = await fetchMe();
-      if (!data) {
+      const result = await fetchLobbyData();
+      if (result.unauthenticated) {
         router.push("/login");
         return;
       }
-      setUser(data);
+      setUser(result.user);
+      setActiveSession(result.active);
     } catch {
       setLoadError("Gagal memuat halaman. Periksa koneksi internetmu.");
     } finally {
       setLoading(false);
     }
-  }, [fetchMe, router]);
+  }, [fetchLobbyData, router]);
 
   useEffect(() => {
     let active = true;
-    fetchMe()
-      .then((data) => {
+    fetchLobbyData()
+      .then((result) => {
         if (!active) return;
-        if (!data) {
+        if (result.unauthenticated) {
           router.push("/login");
           return;
         }
-        setUser(data);
+        setUser(result.user);
+        setActiveSession(result.active);
       })
       .catch(() => {
         if (active) {
@@ -88,7 +93,38 @@ export default function LobbyPage() {
     return () => {
       active = false;
     };
-  }, [fetchMe, router]);
+  }, [fetchLobbyData, router]);
+
+  const handleStartMode = async (mode: QuestionMode) => {
+    if (joiningMode) return;
+    setJoiningMode(mode);
+    setActionError(null);
+
+    try {
+      const res = await fetch("/api/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode }),
+      });
+
+      if (res.status === 401) {
+        router.push("/login");
+        return;
+      }
+
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data.error ?? "Gagal masuk ruang main");
+        return;
+      }
+
+      router.push(`/play/${data.sessionId}`);
+    } catch {
+      setActionError("Gagal konek ke server. Periksa internetmu lalu coba lagi.");
+    } finally {
+      setJoiningMode(null);
+    }
+  };
 
   const handleLogout = async () => {
     setLoggingOut(true);
@@ -116,7 +152,7 @@ export default function LobbyPage() {
           <p className="text-sm text-red-600 mb-3">{loadError}</p>
           <button
             type="button"
-            onClick={() => void handleRetryMe()}
+            onClick={() => void handleRetry()}
             className="px-4 py-2 rounded-xl bg-blue-500 hover:bg-blue-600 text-white text-sm font-medium transition-colors"
           >
             Coba lagi
@@ -136,7 +172,7 @@ export default function LobbyPage() {
       <div className="animate-fade-in">
         <div className="h-1 w-16 rounded-full bg-gradient-to-r from-blue-500 to-pink-400 mb-6" />
 
-        <div className="flex items-center justify-between mb-8">
+        <div className="flex items-center justify-between mb-6">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">
               Hai, {user.nickname}!{" "}
@@ -157,40 +193,127 @@ export default function LobbyPage() {
         </div>
       </div>
 
+      {/* Sesi aktif jika ada */}
+      {activeSession && (
+        <div className="mb-5 p-4 rounded-2xl border-2 border-blue-400 bg-blue-50 animate-fade-in">
+          <p className="text-xs font-semibold text-blue-800 uppercase tracking-wide">
+            Sesi sedang berjalan
+          </p>
+          <p className="text-sm text-blue-900 mt-1">
+            Mode{" "}
+            <strong>
+              {activeSession.mode === "kenal" ? "Seberapa Kenal" : "Kotak Jujur"}
+            </strong>{" "}
+            ({activeSession.status === "waiting" ? "Menunggu siap" : "Sedang main"})
+          </p>
+          <button
+            type="button"
+            onClick={() => router.push(`/play/${activeSession.id}`)}
+            className="mt-3 w-full py-2.5 px-4 rounded-xl bg-blue-500 hover:bg-blue-600 text-white text-sm font-medium min-h-[44px] transition-colors"
+          >
+            Lanjutkan sesi
+          </button>
+        </div>
+      )}
+
+      {actionError && (
+        <div
+          className="mb-4 p-3 rounded-xl border border-red-200 bg-red-50 text-xs text-red-700"
+          role="alert"
+        >
+          {actionError}
+        </div>
+      )}
+
       {/* Mode Cards */}
       <div className="flex flex-col gap-3 animate-fade-in">
-        {MODES.map((mode) => (
-          <button
-            key={mode.id}
-            type="button"
-            disabled
-            className="
-              text-left p-5 rounded-2xl border border-slate-200 bg-white
-              transition-all duration-150
-              opacity-60 cursor-not-allowed
-              hover:shadow-sm
-            "
-          >
-            <div className="flex items-start gap-4">
-              <span className="text-2xl mt-0.5" aria-hidden="true">
-                {mode.emoji}
-              </span>
-              <div className="flex-1">
-                <div className="flex items-center gap-2">
-                  <h2 className="font-medium text-base text-slate-900">
-                    {mode.title}
-                  </h2>
-                  <span className="text-xs bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full">
-                    Segera hadir
-                  </span>
-                </div>
-                <p className="text-sm text-slate-500 mt-1 leading-relaxed">
-                  {mode.desc}
-                </p>
+        <button
+          type="button"
+          disabled={joiningMode !== null}
+          onClick={() => void handleStartMode("kenal")}
+          className="
+            text-left p-5 rounded-2xl border-2 border-slate-200 bg-white
+            hover:border-blue-400 hover:bg-blue-50/40 hover:shadow-sm
+            transition-all duration-150 cursor-pointer disabled:opacity-60
+          "
+        >
+          <div className="flex items-start gap-4">
+            <span className="text-2xl mt-0.5" aria-hidden="true">
+              🧠
+            </span>
+            <div className="flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-semibold text-base text-slate-900">
+                  Seberapa Kenal
+                </h2>
+                <span className="text-xs bg-blue-100 text-blue-700 px-2.5 py-0.5 rounded-full font-medium">
+                  {joiningMode === "kenal" ? "Membuka..." : "Main live"}
+                </span>
               </div>
+              <p className="text-sm text-slate-500 mt-1 leading-relaxed">
+                Tebak jawaban pasangan — 10 soal pilihan ganda
+              </p>
             </div>
-          </button>
-        ))}
+          </div>
+        </button>
+
+        <button
+          type="button"
+          disabled={joiningMode !== null}
+          onClick={() => void handleStartMode("jujur")}
+          className="
+            text-left p-5 rounded-2xl border-2 border-slate-200 bg-white
+            hover:border-pink-400 hover:bg-pink-50/40 hover:shadow-sm
+            transition-all duration-150 cursor-pointer disabled:opacity-60
+          "
+        >
+          <div className="flex items-start gap-4">
+            <span className="text-2xl mt-0.5" aria-hidden="true">
+              💬
+            </span>
+            <div className="flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-semibold text-base text-slate-900">
+                  Kotak Jujur
+                </h2>
+                <span className="text-xs bg-pink-100 text-pink-700 px-2.5 py-0.5 rounded-full font-medium">
+                  {joiningMode === "jujur" ? "Membuka..." : "Main live"}
+                </span>
+              </div>
+              <p className="text-sm text-slate-500 mt-1 leading-relaxed">
+                Jawab pertanyaan terbuka bareng — 5 soal bertahap
+              </p>
+            </div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          disabled
+          className="
+            text-left p-5 rounded-2xl border border-slate-200 bg-white
+            transition-all duration-150 opacity-60 cursor-not-allowed
+          "
+        >
+          <div className="flex items-start gap-4">
+            <span className="text-2xl mt-0.5" aria-hidden="true">
+              🫂
+            </span>
+            <div className="flex-1">
+              <div className="flex items-center gap-2">
+                <h2 className="font-medium text-base text-slate-900">
+                  Curhat AI
+                </h2>
+                <span className="text-xs bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full">
+                  Segera hadir
+                </span>
+              </div>
+              <p className="text-sm text-slate-500 mt-1 leading-relaxed">
+                Ngobrol pribadi sama AI yang dengerin kamu
+              </p>
+            </div>
+          </div>
+        </button>
       </div>
 
       {/* Footer */}
