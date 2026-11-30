@@ -128,7 +128,7 @@ async function main() {
 
     const pinHash = await bcrypt.hash(pin, BCRYPT_SALT_ROUNDS);
     await client.execute({
-      sql: "INSERT INTO users (nickname, pin_hash) VALUES (?, ?)",
+      sql: "INSERT INTO users (nickname, pin_hash, ai_consent, ai_chat_consent) VALUES (?, ?, 1, 1)",
       args: [nickname, pinHash],
     });
 

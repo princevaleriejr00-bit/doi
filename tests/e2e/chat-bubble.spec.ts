@@ -85,18 +85,17 @@ test.describe("Floating chat bubble while playing & consent UI E2E", () => {
       await expect(pageA.getByTestId("chat-panel").getByText("Pesan dihapus")).toBeVisible();
       await expect(pageB.getByTestId("chat-panel").getByText("Pesan dihapus")).toBeVisible();
 
-      // Keluar dari game dan cek toggle izin chat AI di /curhat default-nya mati
+      // Keluar dari game dan cek halaman /curhat langsung tanpa blokir perizinan
       await pageA.getByRole("button", { name: "Tutup panel chat" }).click();
       await pageA.getByRole("button", { name: "Keluar" }).click();
       await pageA.waitForURL("**/lobby");
       await pageA.getByRole("button", { name: /Curhat AI/i }).click();
       await pageA.waitForURL("**/curhat");
 
-      const chatConsentSwitch = pageA.getByRole("switch", {
-        name: "AI boleh membaca chat kita",
-      });
-      await expect(chatConsentSwitch).toBeVisible();
-      await expect(chatConsentSwitch).toHaveAttribute("aria-checked", "false");
+      await expect(pageA.getByRole("heading", { name: /Curhat AI/i })).toBeVisible();
+      await expect(pageA.getByText("AI boleh membaca jawabanku di game")).toHaveCount(0);
+      await expect(pageA.getByText("AI boleh membaca chat kita")).toHaveCount(0);
+      await expect(pageA.getByText("Sebelum kamu mulai curhat")).toHaveCount(0);
     } finally {
       await contextA.close();
       await contextB.close();

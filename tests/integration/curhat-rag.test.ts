@@ -2,12 +2,10 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import type { Client } from "@libsql/client";
 import { createTestDb, seedTestUsers } from "../helpers/test-db";
 import { setTestDbClient } from "@/lib/db-core";
-import { createSessionToken } from "@/lib/session-token";
 import { seedFallbackQuestions } from "@/lib/questions/seed-bank";
 import { retrieveOpenFactsForUser } from "@/lib/curhat/retrieval";
 import { runCurhatTurn } from "@/lib/curhat/service";
 import type { AiRuntimeConfig } from "@/lib/ai";
-import { POST as consentPost } from "@/app/api/user/ai-consent/route";
 import {
   sendMessage as sendChatMessage,
   deleteMessage as deleteChatMessage,
@@ -26,7 +24,6 @@ describe("Curhat AI RAG, privacy, consent, and citation verification", () => {
   let db: Client;
   let u1: { id: number; nickname: string };
   let u2: { id: number; nickname: string };
-  let c1: string;
   const originalSecret = process.env.SESSION_SECRET;
 
   beforeEach(async () => {
@@ -36,12 +33,6 @@ describe("Curhat AI RAG, privacy, consent, and citation verification", () => {
     u1 = seeded.user1;
     u2 = seeded.user2;
     await seedFallbackQuestions(db);
-
-    const t1 = await createSessionToken({
-      userId: u1.id,
-      nickname: u1.nickname,
-    });
-    c1 = `session=${t1}`;
 
     // Buat 1 sesi dengan 3 soal:
     // Q1: terbuka (2 jawaban, skipped=0) -> mode kenal / jujur
@@ -99,51 +90,18 @@ describe("Curhat AI RAG, privacy, consent, and citation verification", () => {
     process.env.SESSION_SECRET = originalSecret;
   });
 
-  it("excludes all answers by default (ai_consent=0) and respects per-user consent + open-only + non-skipped rules", async () => {
-    // Default kedua user ai_consent = 0 -> 0 fakta
-    const defaultFacts = await retrieveOpenFactsForUser({
-      userId: u1.id,
-      query: "capek kerja ngobrol",
-      client: db,
-    });
-    expect(defaultFacts).toHaveLength(0);
-
-    // Aktifkan consent hanya untuk u1 lewat API
-    const toggleRes = await consentPost(
-      new Request("http://localhost:3000/api/user/ai-consent", {
-        method: "POST",
-        headers: {
-          cookie: c1,
-          host: "localhost:3000",
-          origin: "http://localhost:3000",
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({ aiConsent: true }),
-      })
-    );
-    expect(toggleRes.status).toBe(200);
-
-    // Sekarang hanya jawaban u1 di Q1 yang boleh masuk; jawaban u2 tetap ditolak!
-    const u1OnlyFacts = await retrieveOpenFactsForUser({
-      userId: u1.id,
-      query: "capek kerja ngobrol",
-      client: db,
-    });
-    expect(u1OnlyFacts).toHaveLength(1);
-    expect(u1OnlyFacts[0].respondentUserId).toBe(u1.id);
-
-    // Aktifkan consent u2 juga -> hanya Q1 kedua user yang masuk; Q2 (unrevealed) dan Q3 (skipped) TETAP dilarang!
-    await db.execute({
-      sql: "UPDATE users SET ai_consent = 1 WHERE id = ?",
-      args: [u2.id],
-    });
-    const bothFacts = await retrieveOpenFactsForUser({
+  it("automatically allows open non-skipped game answers without consent toggle while keeping unrevealed and skipped answers secret", async () => {
+    // Kedua user tetap mendapat fakta Q1 yang sudah terbuka berdua tanpa perlu toggle ai_consent
+    const facts = await retrieveOpenFactsForUser({
       userId: u1.id,
       query: "capek kerja rahasia",
       client: db,
     });
-    expect(bothFacts).toHaveLength(2);
-    const joined = JSON.stringify(bothFacts);
+    expect(facts).toHaveLength(2);
+    const joined = JSON.stringify(facts);
+    expect(joined).toContain("ngobrol santai sore hari");
+    expect(joined).toContain("dipeluk dulu kalau lagi capek kerja");
+    // Q2 (belum terbuka) & Q3 (skipped) TETAP tidak pernah bocor
     expect(joined).not.toContain("RAHASIA_BELUM_TERBUKA");
     expect(joined).not.toContain("RAHASIA_SOAL_DISKIP");
   });
@@ -224,14 +182,8 @@ describe("Curhat AI RAG, privacy, consent, and citation verification", () => {
     }
   });
 
-  it("enforces mutual ai_chat_consent, prioritizes FTS/remembered chat with neighbors, and excludes deleted messages", async () => {
+  it("prioritizes FTS/remembered chat with neighbors automatically without consent toggle and excludes deleted messages", async () => {
     setTestDbClient(db);
-
-    const t2 = await createSessionToken({
-      userId: u2.id,
-      nickname: u2.nickname,
-    });
-    const c2 = `session=${t2}`;
 
     // Buat beberapa pesan chat
     const r1 = await sendChatMessage({
@@ -279,57 +231,13 @@ describe("Curhat AI RAG, privacy, consent, and citation verification", () => {
       client: db,
     });
 
-    // Default kedua user ai_chat_consent = 0 -> 0 chat facts
-    const noConsentFacts = await retrieveOpenFactsForUser({
+    // Tanpa perlu toggle ai_chat_consent, pesan chat aktif langsung dapat diakses RAG
+    const retrievedFacts = await retrieveOpenFactsForUser({
       userId: u1.id,
       query: "lembur kantor",
       client: db,
     });
-    expect(noConsentFacts.filter((f) => f.sourceType === "chat")).toHaveLength(0);
-
-    // Aktifkan aiChatConsent hanya untuk u1 -> TETAP 0 chat facts (wajib berdua!)
-    const u1ConsentRes = await consentPost(
-      new Request("http://localhost:3000/api/user/ai-consent", {
-        method: "POST",
-        headers: {
-          cookie: c1,
-          host: "localhost:3000",
-          origin: "http://localhost:3000",
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({ aiChatConsent: true }),
-      })
-    );
-    expect(u1ConsentRes.status).toBe(200);
-
-    const oneSidedFacts = await retrieveOpenFactsForUser({
-      userId: u1.id,
-      query: "lembur kantor",
-      client: db,
-    });
-    expect(oneSidedFacts.filter((f) => f.sourceType === "chat")).toHaveLength(0);
-
-    // Aktifkan aiChatConsent untuk u2 juga -> chat facts sekarang boleh masuk
-    const u2ConsentRes = await consentPost(
-      new Request("http://localhost:3000/api/user/ai-consent", {
-        method: "POST",
-        headers: {
-          cookie: c2,
-          host: "localhost:3000",
-          origin: "http://localhost:3000",
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({ aiChatConsent: true }),
-      })
-    );
-    expect(u2ConsentRes.status).toBe(200);
-
-    const mutualFacts = await retrieveOpenFactsForUser({
-      userId: u1.id,
-      query: "lembur kantor",
-      client: db,
-    });
-    const chatFacts = mutualFacts.filter((f) => f.sourceType === "chat");
+    const chatFacts = retrievedFacts.filter((f) => f.sourceType === "chat");
     expect(chatFacts.length).toBeGreaterThanOrEqual(2);
     expect(chatFacts.some((f) => f.messageId === m2.id && f.remembered === true)).toBe(true);
     // Pesan tetangga (m1 / m3) ikut terbawa untuk menjaga konteks
@@ -376,26 +284,5 @@ describe("Curhat AI RAG, privacy, consent, and citation verification", () => {
       expect(turn.citations[0].sourceType).toBe("chat");
       expect(turn.citations[0].answerText).toContain("lembur di kantor");
     }
-
-    // Matikan consent u1 -> langsung berlaku pada request berikutnya
-    await consentPost(
-      new Request("http://localhost:3000/api/user/ai-consent", {
-        method: "POST",
-        headers: {
-          cookie: c1,
-          host: "localhost:3000",
-          origin: "http://localhost:3000",
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({ aiChatConsent: false }),
-      })
-    );
-
-    const revokedFacts = await retrieveOpenFactsForUser({
-      userId: u1.id,
-      query: "lembur kantor",
-      client: db,
-    });
-    expect(revokedFacts.filter((f) => f.sourceType === "chat")).toHaveLength(0);
   });
 });

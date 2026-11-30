@@ -11,13 +11,9 @@ interface CurhatStatusResponse {
   user: {
     nickname: string;
     theme: "blue" | "pink";
-    aiConsent: boolean;
-    aiChatConsent: boolean;
   };
   partner: {
     nickname: string;
-    aiConsent: boolean;
-    aiChatConsent: boolean;
   } | null;
 }
 
@@ -40,13 +36,10 @@ export function CurhatClient() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   // Semua chat curhat HANYA disimpan di state memori React (hilang saat reload/tutup)
-  const [acknowledgedPrivacy, setAcknowledgedPrivacy] = useState(false);
   const [messages, setMessages] = useState<UiChatMessage[]>([]);
   const [inputText, setInputText] = useState("");
   const [sending, setSending] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
-  const [consentSaving, setConsentSaving] = useState(false);
-  const [chatConsentSaving, setChatConsentSaving] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
@@ -108,48 +101,6 @@ export function CurhatClient() {
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length, sending]);
-
-  const handleToggleAiConsent = async () => {
-    if (!statusData || consentSaving) return;
-    const nextVal = !statusData.user.aiConsent;
-    setConsentSaving(true);
-    try {
-      const res = await fetch("/api/user/ai-consent", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ aiConsent: nextVal }),
-      });
-      if (res.ok) {
-        setStatusData({
-          ...statusData,
-          user: { ...statusData.user, aiConsent: nextVal },
-        });
-      }
-    } finally {
-      setConsentSaving(false);
-    }
-  };
-
-  const handleToggleAiChatConsent = async () => {
-    if (!statusData || chatConsentSaving) return;
-    const nextVal = !statusData.user.aiChatConsent;
-    setChatConsentSaving(true);
-    try {
-      const res = await fetch("/api/user/ai-consent", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ aiChatConsent: nextVal }),
-      });
-      if (res.ok) {
-        setStatusData({
-          ...statusData,
-          user: { ...statusData.user, aiChatConsent: nextVal },
-        });
-      }
-    } finally {
-      setChatConsentSaving(false);
-    }
-  };
 
   const sendTurn = async (actionMode: "chat" | "draft_message") => {
     if (sending) return;
@@ -289,89 +240,6 @@ export function CurhatClient() {
         </div>
       </header>
 
-      {/* Kontrol Izin AI Membaca Jawaban Game */}
-      <section className="mb-4 p-4 rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <p className="text-xs font-semibold text-slate-800">
-              AI boleh membaca jawabanku di game
-            </p>
-            <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
-              Hanya jawaban yang sudah terbuka berdua.{" "}
-              {statusData.partner
-                ? `${statusData.partner.nickname}: ${
-                    statusData.partner.aiConsent ? "aktif" : "nonaktif"
-                  }.`
-                : ""}
-            </p>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={statusData.user.aiConsent}
-            aria-label="AI boleh membaca jawabanku di game"
-            disabled={consentSaving}
-            onClick={() => void handleToggleAiConsent()}
-            className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-150 ${
-              statusData.user.aiConsent
-                ? isBlue
-                  ? "bg-blue-500"
-                  : "bg-pink-500"
-                : "bg-slate-300"
-            }`}
-          >
-            <span
-              className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow transition duration-150 ${
-                statusData.user.aiConsent ? "translate-x-5" : "translate-x-0"
-              }`}
-            />
-          </button>
-        </div>
-      </section>
-
-      {/* Kontrol Izin AI Membaca Chat */}
-      <section className="mb-4 p-4 rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <p className="text-xs font-semibold text-slate-800">
-              AI boleh membaca chat kita
-            </p>
-            <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
-              Butuh izin dua-duanya agar aktif.{" "}
-              {statusData.partner
-                ? `${statusData.partner.nickname}: ${
-                    statusData.partner.aiChatConsent ? "aktif" : "nonaktif"
-                  }.`
-                : ""}{" "}
-              Chat tersimpan di database, secara teknis bisa dibaca pembuat
-              website, dan jika izin aktif, potongan chat dikirim ke penyedia
-              AI pihak ketiga.
-            </p>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={statusData.user.aiChatConsent}
-            aria-label="AI boleh membaca chat kita"
-            disabled={chatConsentSaving}
-            onClick={() => void handleToggleAiChatConsent()}
-            className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-150 ${
-              statusData.user.aiChatConsent
-                ? isBlue
-                  ? "bg-blue-500"
-                  : "bg-pink-500"
-                : "bg-slate-300"
-            }`}
-          >
-            <span
-              className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow transition duration-150 ${
-                statusData.user.aiChatConsent ? "translate-x-5" : "translate-x-0"
-              }`}
-            />
-          </button>
-        </div>
-      </section>
-
       {/* Jika model OpenRouter privacy-compliant tidak tersedia */}
       {!statusData.available ? (
         <section className="p-5 rounded-2xl border border-amber-200 bg-amber-50 text-center animate-fade-in">
@@ -388,38 +256,6 @@ export function CurhatClient() {
             className="mt-4 w-full py-3 rounded-xl bg-white border border-amber-300 text-amber-900 text-sm font-medium min-h-[44px]"
           >
             Kembali ke Lobby
-          </button>
-        </section>
-      ) : !acknowledgedPrivacy ? (
-        /* Banner persetujuan sebelum chat pertama */
-        <section className="p-5 rounded-2xl border border-slate-200 bg-white shadow-sm animate-fade-in">
-          <h2 className="text-base font-semibold text-slate-900 mb-2">
-            Sebelum kamu mulai curhat
-          </h2>
-          <ul className="text-xs text-slate-600 space-y-2 leading-relaxed list-disc pl-4">
-            <li>
-              Teks curhatmu dikirim ke penyedia AI pihak ketiga (OpenRouter
-              dengan filter <code>data_collection: deny</code>) untuk diproses.
-            </li>
-            <li>
-              Chat ini <strong>hanya ada di memori halaman</strong> dan
-              otomatis hilang saat halaman ditutup atau dimuat ulang. Tidak ada
-              teks curhat yang disimpan di database, browser, maupun log server.
-            </li>
-            <li>
-              AI bukan pengganti bantuan profesional atau psikolog.
-            </li>
-          </ul>
-          <button
-            type="button"
-            onClick={() => setAcknowledgedPrivacy(true)}
-            className={`mt-5 w-full py-3.5 px-6 rounded-xl font-medium text-white min-h-[48px] transition-colors ${
-              isBlue
-                ? "bg-blue-500 hover:bg-blue-600"
-                : "bg-pink-500 hover:bg-pink-600"
-            }`}
-          >
-            Saya mengerti, mulai curhat
           </button>
         </section>
       ) : (

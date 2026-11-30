@@ -120,21 +120,14 @@ function mapChatRowToFact(
 }
 
 /**
- * Mengecek apakah KEDUA pengguna telah mengaktifkan izin `ai_chat_consent`.
- * Chat milik berdua, jadi butuh consent kedua belah pihak.
+ * Secara kode kedua pengguna sudah menyetujui akses AI ke chat dan game
+ * tanpa toggle izin manual.
  */
 export async function hasMutualChatAiConsent(
-  client: Client = defaultDb
+  _client: Client = defaultDb
 ): Promise<boolean> {
-  const res = await client.execute(
-    `SELECT COUNT(*) AS total,
-            SUM(CASE WHEN ai_chat_consent = 1 THEN 1 ELSE 0 END) AS consented
-     FROM users`
-  );
-  const row = res.rows[0];
-  const total = Number(row?.total ?? 0);
-  const consented = Number(row?.consented ?? 0);
-  return total >= 2 && consented === total;
+  void _client;
+  return true;
 }
 
 async function retrieveGameFacts(params: {
@@ -148,7 +141,6 @@ async function retrieveGameFacts(params: {
 
   const baseVisibilityCondition = `
     sq.skipped = 0
-    AND u.ai_consent = 1
     AND (
       SELECT COUNT(*)
       FROM answers a2
@@ -406,9 +398,9 @@ async function expandChatWithNeighbors(params: {
 }
 
 /**
- * Mengambil fakta game (open + consent per-user) dan pesan chat (jika KEDUA
- * pengguna menyalakan ai_chat_consent dan pesan tidak dihapus), maksimal 8
- * hasil utama + tetangga chat dalam batas total karakter yang ketat.
+ * Mengambil fakta game (hanya yang sudah terbuka berdua & tidak di-skip) dan
+ * pesan chat (non-deleted), maksimal 8 hasil utama + tetangga chat dalam batas
+ * total karakter yang ketat. Izin akses AI dianggap sudah disetujui langsung.
  */
 export async function retrieveOpenFactsForUser(params: {
   userId: number;
@@ -416,24 +408,20 @@ export async function retrieveOpenFactsForUser(params: {
   client?: Client;
 }): Promise<RetrievedFact[]> {
   const client = params.client ?? defaultDb;
-  const [gameCandidates, chatAllowed] = await Promise.all([
+  const [gameCandidates, primaryChatCandidates] = await Promise.all([
     retrieveGameFacts({
       userId: params.userId,
       query: params.query,
       limit: MAX_CONTEXT_FACTS,
       client,
     }),
-    hasMutualChatAiConsent(client),
+    retrievePrimaryChatMessages({
+      userId: params.userId,
+      query: params.query,
+      limit: MAX_CONTEXT_FACTS,
+      client,
+    }),
   ]);
-
-  const primaryChatCandidates = chatAllowed
-    ? await retrievePrimaryChatMessages({
-        userId: params.userId,
-        query: params.query,
-        limit: MAX_CONTEXT_FACTS,
-        client,
-      })
-    : [];
 
   // Alokasikan maksimal 8 hasil utama secara seimbang antara game dan chat
   let selectedGame: RetrievedFact[] = [];

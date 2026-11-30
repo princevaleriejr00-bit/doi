@@ -8,7 +8,7 @@ Website privat untuk dua orang bermain bersama secara live, mengobrol jujur tanp
 2. **Seberapa Kenal (Live):** 10 soal pilihan ganda (4 opsi). Isi jawaban sendiri + tebakan jawaban pasangan. Jawaban pasangan tidak dikirim server sebelum dua-duanya mengirim.
 3. **Kotak Jujur (Live):** 5 pertanyaan terbuka bertahap dari Level 1 (ringan) ke Level 3 (dalam), dengan tombol **Belum siap jawab** untuk melewati soal bersama tanpa membuka jawaban yang sudah masuk.
 4. **Chat Mengambang & Web Push:** Bubble chat privat yang bisa digeser & menempel ke tepi layar, tampil di semua halaman setelah login (tanpa mereset state game), mendukung emoji, cursor pagination, tanda dibaca (`Dibaca ✓✓`), **Ingat ini**, hapus pesan sendiri, sinkronisasi gabungan `/api/sync`, serta notifikasi Web Push (payload aman tanpa isi pesan).
-5. **Curhat AI (Privat):** Chat Curhat AI hanya hidup di memori browser (hilang saat ditutup/muat ulang, tidak disimpan di database/localStorage/log). Hanya memakai OpenRouter dengan `provider.data_collection: "deny"`, konteks RAG terbatas pada jawaban game terbuka (`users.ai_consent = 1`, per pengguna) dan potongan chat jika **keduanya** mengaktifkan `users.ai_chat_consent = 1`, deteksi tanda bahaya/krisis, dan tombol **Bantu aku ngomong ke dia** (draf bisa langsung dimasukkan ke kotak ketik chat).
+5. **Curhat AI (Privat):** Chat Curhat AI hanya hidup di memori browser (hilang saat ditutup/muat ulang, tidak disimpan di database/localStorage/log) dan bisa langsung dipakai tanpa perlu menyalakan toggle izin atau layar persetujuan. Hanya memakai OpenRouter dengan `provider.data_collection: "deny"`, konteks RAG terbatas pada jawaban game terbuka (tidak di-skip) serta pesan chat aktif (non-deleted), deteksi tanda bahaya/krisis, dan tombol **Bantu aku ngomong ke dia** (draf bisa langsung dimasukkan ke kotak ketik chat).
 6. **Tahan AI Mati:** Tersedia 32 soal cadangan per mode melalui seed sehingga game tetap berjalan penuh meski semua provider AI mati.
 
 ---
@@ -170,9 +170,9 @@ Lalu arahkan `TURSO_DATABASE_URL` dan `TURSO_AUTH_TOKEN` baru di Vercel ke datab
 
 ## 6. Chat Mengambang, Web Push, & Perkiraan Kuota Polling
 
-### Perbedaan Izin AI (`ai_consent` vs `ai_chat_consent`)
-- **`ai_consent` (per-user):** Mengizinkan Curhat AI membaca **jawaban game terbuka** milik masing-masing pengguna (tetap menolak soal yang belum terbuka berdua atau di-skip).
-- **`ai_chat_consent` (mutual / wajib dua-duanya):** Chat adalah milik berdua, sehingga potongan chat hanya dapat diakses Curhat AI jika **kedua** akun menyalakan toggle **AI boleh membaca chat kita** (default mati). Mematikan salah satu langsung menghentikan akses pada request berikutnya.
+### Akses AI ke Game & Chat (Langsung Aktif)
+- Kedua akun secara bawaan menyetujui akses Curhat AI untuk jawaban game yang **sudah terbuka berdua** (tidak di-skip) serta pesan chat yang **tidak dihapus**, sehingga pengguna dapat langsung membuka `/curhat` tanpa banner konfirmasi atau toggle perizinan.
+- Jawaban game yang masih sepihak (belum dijawab pasangan), soal yang di-skip, dan pesan chat yang sudah dihapus tetap tidak pernah dikirim ke AI.
 
 ### Web Push & Panduan iPhone (iOS)
 - Payload notifikasi **tidak pernah berisi isi pesan** — hanya judul default `"Berdua"` dan `"Pesan baru dari {nama}"`.
