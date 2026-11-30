@@ -28,7 +28,9 @@ describe("auth API routes integration", () => {
   });
 
   it("returns registered accounts without secrets", async () => {
-    const res = await accountsGet();
+    const res = await accountsGet(
+      new Request("http://localhost:3000/api/auth/accounts")
+    );
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.accounts).toEqual([

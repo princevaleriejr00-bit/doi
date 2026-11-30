@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 
-export async function GET() {
+export async function GET(request: Request) {
+  // Mengakses request.headers memastikan Next.js Cache Components merender route ini secara dinamis
+  void request.headers.get("user-agent");
+
   try {
     const result = await db.execute(
       "SELECT nickname FROM users ORDER BY id ASC LIMIT 2"
