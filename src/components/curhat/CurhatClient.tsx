@@ -222,13 +222,36 @@ export function CurhatClient() {
       <header className="mb-4">
         <div className="h-1 w-14 rounded-full bg-gradient-to-r from-blue-500 to-pink-400 mb-3" />
         <div className="flex items-center justify-between gap-2">
-          <div>
-            <h1 className="text-lg font-semibold text-slate-900">
-              Curhat AI <span aria-hidden="true">🫂</span>
-            </h1>
-            <p className="text-xs text-slate-500">
-              Ruang pribadi {statusData.user.nickname} · tidak tersimpan
-            </p>
+          <div className="flex items-center gap-3">
+            {/* Logo Curhat AI */}
+            <div className="relative flex-shrink-0 w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-500 to-pink-400 flex items-center justify-center shadow-md">
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 24 24"
+                className="w-6 h-6 text-white"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={1.8}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                {/* Chat bubble */}
+                <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+                {/* Heart inside */}
+                <path d="M14.5 9.2c-.6-.7-1.6-.8-2.3-.3a1.7 1.7 0 0 0-.2.2 1.7 1.7 0 0 0-2.5.1c-.6.7-.6 1.8.1 2.5L12 14l2.4-2.3c.7-.7.7-1.8.1-2.5z" fill="currentColor" stroke="none" />
+              </svg>
+              {/* Sparkle dot */}
+              <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-green-400 border-2 border-white" />
+            </div>
+            <div>
+              <h1 className="text-lg font-semibold text-slate-900">
+                Curhat AI
+              </h1>
+              <p className="text-xs text-slate-500">
+                Ruang pribadi {statusData.user.nickname} · tidak tersimpan
+              </p>
+            </div>
           </div>
           <button
             type="button"
@@ -263,9 +286,25 @@ export function CurhatClient() {
         <section className="flex-1 flex flex-col gap-3 min-h-[320px]">
           <div className="flex-1 flex flex-col gap-3 overflow-y-auto pb-2">
             {messages.length === 0 && (
-              <div className="p-4 rounded-2xl border border-slate-200 bg-white text-sm text-slate-600 leading-relaxed">
-                Ceritain aja pelan-pelan apa yang lagi kamu rasain. Aku di sini
-                buat dengerin tanpa menghakimi.
+              <div className="p-5 rounded-2xl border border-slate-200 bg-white text-sm text-slate-600 leading-relaxed text-center">
+                <div className="w-14 h-14 mx-auto mb-3 rounded-full bg-gradient-to-br from-blue-100 to-pink-100 flex items-center justify-center">
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    viewBox="0 0 24 24"
+                    className="w-7 h-7 text-blue-500"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={1.6}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+                    <path d="M14.5 9.2c-.6-.7-1.6-.8-2.3-.3a1.7 1.7 0 0 0-.2.2 1.7 1.7 0 0 0-2.5.1c-.6.7-.6 1.8.1 2.5L12 14l2.4-2.3c.7-.7.7-1.8.1-2.5z" fill="currentColor" stroke="none" />
+                  </svg>
+                </div>
+                <p className="font-medium text-slate-800 mb-1">Halo, {statusData.user.nickname} 👋</p>
+                <p>Ceritain aja pelan-pelan apa yang lagi kamu rasain. Aku di sini buat dengerin tanpa menghakimi.</p>
               </div>
             )}
 
