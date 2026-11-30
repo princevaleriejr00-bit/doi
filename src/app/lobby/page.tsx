@@ -130,6 +130,7 @@ export default function LobbyPage() {
     setLoggingOut(true);
     try {
       await fetch("/api/auth/logout", { method: "POST" });
+      window.dispatchEvent(new Event("berdua:auth-changed"));
       router.push("/login");
       router.refresh();
     } catch {
@@ -167,7 +168,7 @@ export default function LobbyPage() {
   const isBlue = user.theme === "blue";
 
   return (
-    <main className="flex-1 flex flex-col px-4 py-6 max-w-sm mx-auto w-full">
+    <main className="flex-1 flex flex-col px-4 py-6 pb-24 max-w-sm mx-auto w-full">
       {/* Header */}
       <div className="animate-fade-in">
         <div className="h-1 w-16 rounded-full bg-gradient-to-r from-blue-500 to-pink-400 mb-6" />

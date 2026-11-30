@@ -1,6 +1,9 @@
+import { Suspense } from "react";
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
+import { ChatProvider } from "@/components/chat/ChatProvider";
+import { ChatOverlay } from "@/components/chat/ChatOverlay";
 
 const inter = Inter({
   variable: "--font-inter",
@@ -23,13 +26,20 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  viewportFit: "cover",
+  interactiveWidget: "resizes-content",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="id" className={`${inter.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col bg-slate-50 text-slate-900 font-sans">
-        {children}
+        <Suspense fallback={children}>
+          <ChatProvider>
+            {children}
+            <ChatOverlay />
+          </ChatProvider>
+        </Suspense>
       </body>
     </html>
   );

@@ -161,6 +161,7 @@ export default function LoginPage() {
         return;
       }
 
+      window.dispatchEvent(new Event("berdua:auth-changed"));
       router.push("/lobby");
       router.refresh();
     } catch {

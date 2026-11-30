@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import type { VerifiedCitation } from "@/lib/curhat/types";
+import { useOptionalChatContext } from "@/components/chat/ChatProvider";
 
 interface CurhatStatusResponse {
   available: boolean;
@@ -29,6 +30,7 @@ interface UiChatMessage {
 
 export function CurhatClient() {
   const router = useRouter();
+  const chatContext = useOptionalChatContext();
   const [statusData, setStatusData] = useState<CurhatStatusResponse | null>(
     null
   );
@@ -240,7 +242,7 @@ export function CurhatClient() {
   const isBlue = statusData.user.theme === "blue";
 
   return (
-    <main className="flex-1 flex flex-col px-4 py-5 max-w-sm mx-auto w-full">
+    <main className="flex-1 flex flex-col px-4 py-5 pb-24 max-w-sm mx-auto w-full">
       {/* Header */}
       <header className="mb-4">
         <div className="h-1 w-14 rounded-full bg-gradient-to-r from-blue-500 to-pink-400 mb-3" />
@@ -395,13 +397,24 @@ export function CurhatClient() {
                   <p className="whitespace-pre-wrap">{msg.content}</p>
 
                   {msg.isDraft && (
-                    <button
-                      type="button"
-                      onClick={() => void handleCopy(msg.id, msg.content)}
-                      className="mt-3 text-xs font-medium text-blue-600 hover:text-blue-800 underline"
-                    >
-                      {copiedId === msg.id ? "Tersalin ✓" : "Salin pesan"}
-                    </button>
+                    <div className="mt-3 flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopy(msg.id, msg.content)}
+                        className="text-xs font-medium text-blue-600 hover:text-blue-800 underline"
+                      >
+                        {copiedId === msg.id ? "Tersalin ✓" : "Salin pesan"}
+                      </button>
+                      {chatContext && (
+                        <button
+                          type="button"
+                          onClick={() => chatContext.insertDraft(msg.content)}
+                          className="text-xs font-medium text-pink-600 hover:text-pink-800 underline"
+                        >
+                          Masukkan ke chat
+                        </button>
+                      )}
+                    </div>
                   )}
 
                   {msg.citations && msg.citations.length > 0 && (

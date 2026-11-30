@@ -293,7 +293,7 @@ export function PlaySessionClient() {
     state.session.mode === "kenal" ? "Seberapa Kenal" : "Kotak Jujur";
 
   return (
-    <main className="flex-1 flex flex-col px-4 py-5 max-w-sm mx-auto w-full">
+    <main className="flex-1 flex flex-col px-4 py-5 pb-24 max-w-sm mx-auto w-full">
       <header className="mb-5">
         <div className="h-1 w-14 rounded-full bg-gradient-to-r from-blue-500 to-pink-400 mb-3" />
         <div className="flex items-center justify-between gap-2">
