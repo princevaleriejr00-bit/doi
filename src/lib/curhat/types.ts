@@ -34,11 +34,23 @@ export interface VerifiedCitation {
   dateLabel: string;
 }
 
+export interface StoredCurhatMessage {
+  id: number;
+  role: "user" | "assistant";
+  content: string;
+  citations: VerifiedCitation[];
+  isCrisisIntervention: boolean;
+  isDraft: boolean;
+  createdAt: string;
+}
+
 export interface CurhatTurnResult {
   ok: true;
   reply: string;
   citations: VerifiedCitation[];
   isCrisisIntervention: boolean;
+  userMessage?: StoredCurhatMessage | null;
+  assistantMessage?: StoredCurhatMessage | null;
 }
 
 export interface CurhatTurnError {

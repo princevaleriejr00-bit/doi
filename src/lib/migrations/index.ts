@@ -4,12 +4,14 @@ import { v001InitialSchema } from "./v001_initial_schema";
 import { v002AiAndPrivacy } from "./v002_ai_and_privacy";
 import { v003AnswersFts } from "./v003_answers_fts";
 import { v004Chat } from "./v004_chat";
+import { v005CurhatMessages } from "./v005_curhat_messages";
 
 export const MIGRATIONS: Migration[] = [
   v001InitialSchema,
   v002AiAndPrivacy,
   v003AnswersFts,
   v004Chat,
+  v005CurhatMessages,
 ];
 
 export interface MigrationResult {

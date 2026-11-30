@@ -8,7 +8,7 @@ Website privat untuk dua orang bermain bersama secara live, mengobrol jujur tanp
 2. **Seberapa Kenal (Live):** 10 soal pilihan ganda (4 opsi). Isi jawaban sendiri + tebakan jawaban pasangan. Jawaban pasangan tidak dikirim server sebelum dua-duanya mengirim.
 3. **Kotak Jujur (Live):** 5 pertanyaan terbuka bertahap dari Level 1 (ringan) ke Level 3 (dalam), dengan tombol **Belum siap jawab** untuk melewati soal bersama tanpa membuka jawaban yang sudah masuk.
 4. **Chat Mengambang & Web Push:** Bubble chat privat yang bisa digeser & menempel ke tepi layar, tampil di semua halaman setelah login (tanpa mereset state game), mendukung emoji, cursor pagination, tanda dibaca (`Dibaca ✓✓`), **Ingat ini**, hapus pesan sendiri, sinkronisasi gabungan `/api/sync`, serta notifikasi Web Push (payload aman tanpa isi pesan).
-5. **Curhat AI (Privat):** Chat Curhat AI hanya hidup di memori browser (hilang saat ditutup/muat ulang, tidak disimpan di database/localStorage/log) dan bisa langsung dipakai tanpa perlu menyalakan toggle izin atau layar persetujuan. Hanya memakai OpenRouter dengan `provider.data_collection: "deny"`, konteks RAG terbatas pada jawaban game terbuka (tidak di-skip) serta pesan chat aktif (non-deleted), deteksi tanda bahaya/krisis, dan tombol **Bantu aku ngomong ke dia** (draf bisa langsung dimasukkan ke kotak ketik chat).
+5. **Curhat AI (Privat):** Riwayat Curhat AI tersimpan secara **privat per akun** di tabel `curhat_messages` (tidak terlihat oleh pasangan dan dapat dihapus kapan saja dengan tombol **Hapus chat**) serta bisa langsung dipakai tanpa perlu menyalakan toggle izin atau layar persetujuan. Hanya memakai OpenRouter dengan `provider.data_collection: "deny"`, konteks RAG terbatas pada jawaban game terbuka (tidak di-skip) serta pesan chat aktif (non-deleted), deteksi tanda bahaya/krisis, dan tombol **Bantu aku ngomong ke dia** (draf bisa langsung dimasukkan ke kotak ketik chat).
 6. **Tahan AI Mati:** Tersedia 32 soal cadangan per mode melalui seed sehingga game tetap berjalan penuh meski semua provider AI mati.
 
 ---
@@ -78,6 +78,7 @@ Migrasi berada di `src/lib/migrations/` dan dicatat di tabel `schema_migrations`
 - `002_ai_and_privacy`: `users.ai_consent`, `questions.normalized_text`, `ai_usage`, `ai_cooldowns`, `question_gen_locks`, `rate_limits`.
 - `003_answers_fts`: tabel FTS5 `answers_fts` + trigger sinkronisasi otomatis.
 - `004_chat_and_push`: tabel `messages`, `chat_reads`, `push_subscriptions`, `users.ai_chat_consent`, serta FTS5 `messages_fts` + trigger sinkronisasi (pesan terhapus otomatis keluar dari indeks).
+- `005_curhat_messages`: tabel `curhat_messages` terisolasi per `user_id` untuk menyimpan riwayat Curhat AI secara privat.
 
 ### Seed 2 akun & soal cadangan
 ```bash
@@ -217,5 +218,5 @@ Lakukan pengujian ini menggunakan 2 HP berbeda (jaringan seluler / Wi-Fi) sebelu
   - Tanpa mengaktifkan izin pasangan (baik `ai_consent` maupun `ai_chat_consent` kedua belah pihak), cek AI tidak menyebut jawaban/chat pasangan.
   - Uji tombol **Bantu aku ngomong ke dia** -> klik **Masukkan ke chat** -> draf masuk ke kotak ketik chat tanpa terkirim otomatis.
   - Uji penolakan layanan jika OpenRouter `data_collection: "deny"` tidak tersedia -> tampil **"Curhat sedang tidak tersedia"**.
-  - Tutup atau muat ulang halaman `/curhat` -> riwayat chat Curhat AI hilang total.
-  - Pastikan teks curhat tidak ada di tabel database maupun log Vercel.
+  - Cek riwayat Curhat AI tetap muncul setelah halaman `/curhat` dimuat ulang, namun tidak muncul di akun pasangan.
+  - Pastikan teks curhat tidak pernah bocor ke tabel `messages`, `answers`, `ai_usage`, maupun log Vercel.

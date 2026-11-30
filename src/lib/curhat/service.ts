@@ -13,6 +13,7 @@ import {
   buildCrisisInterventionReply,
   detectCrisisSignal,
 } from "./safety";
+import { saveCurhatMessage } from "./repository";
 import type {
   CurhatActionMode,
   CurhatClientMessage,
@@ -48,6 +49,14 @@ export async function runCurhatTurn(params: {
     };
   }
 
+  const lastInputMsg = boundedMessages[boundedMessages.length - 1];
+  const userMessageToSave =
+    lastInputMsg?.role === "user"
+      ? lastInputMsg.content
+      : params.actionMode === "draft_message"
+        ? "Bantu aku nyusun draf pesan untuk ngomong ke pasanganku."
+        : null;
+
   // 1. Deteksi tanda bahaya / krisis secara deterministik terlebih dahulu
   const allUserText = boundedMessages
     .filter((m) => m.role === "user")
@@ -57,11 +66,31 @@ export async function runCurhatTurn(params: {
     latestUserMsg?.content ?? allUserText
   );
   if (crisisSignal) {
-    return {
-      ok: true,
-      reply: buildCrisisInterventionReply(crisisSignal),
+    const crisisReply = buildCrisisInterventionReply(crisisSignal);
+    const savedUserMessage = userMessageToSave
+      ? await saveCurhatMessage({
+          userId: params.userId,
+          role: "user",
+          content: userMessageToSave,
+          client,
+        })
+      : null;
+    const savedAssistantMessage = await saveCurhatMessage({
+      userId: params.userId,
+      role: "assistant",
+      content: crisisReply,
       citations: [],
       isCrisisIntervention: true,
+      isDraft: false,
+      client,
+    });
+    return {
+      ok: true,
+      reply: crisisReply,
+      citations: [],
+      isCrisisIntervention: true,
+      userMessage: savedUserMessage,
+      assistantMessage: savedAssistantMessage,
     };
   }
 
@@ -80,7 +109,17 @@ export async function runCurhatTurn(params: {
     };
   }
 
-  // 3. Retrieval fakta terbuka & ber-consent dari database server
+  // 3. Simpan curhatan user secara privat per user_id agar tidak hilang walau AI gangguan
+  const savedUserMessage = userMessageToSave
+    ? await saveCurhatMessage({
+        userId: params.userId,
+        role: "user",
+        content: userMessageToSave,
+        client,
+      })
+    : null;
+
+  // 4. Retrieval fakta terbuka & ber-consent dari database server
   const queryText =
     latestUserMsg?.content ??
     boundedMessages.map((m) => m.content).join(" ");
@@ -92,7 +131,7 @@ export async function runCurhatTurn(params: {
 
   const factMap = new Map(facts.map((f) => [f.factId, f]));
 
-  // 4. Bangun prompt aman & panggil OpenRouter (dengan data_collection: "deny")
+  // 5. Bangun prompt aman & panggil OpenRouter (dengan data_collection: "deny")
   const effectiveMessages: CurhatClientMessage[] =
     boundedMessages.length > 0
       ? boundedMessages
@@ -131,7 +170,7 @@ export async function runCurhatTurn(params: {
     };
   }
 
-  // 5. Server menolak ID yang tidak ada di konteks, lalu susun sitasi dari data asli DB
+  // 6. Server menolak ID yang tidak ada di konteks, lalu susun sitasi dari data asli DB
   const seenIds = new Set<string>();
   const citations: VerifiedCitation[] = [];
 
@@ -151,10 +190,23 @@ export async function runCurhatTurn(params: {
     });
   }
 
+  // 7. Simpan balasan AI beserta sitasi terverifikasi ke database
+  const savedAssistantMessage = await saveCurhatMessage({
+    userId: params.userId,
+    role: "assistant",
+    content: aiResult.data.reply,
+    citations,
+    isCrisisIntervention: false,
+    isDraft: params.actionMode === "draft_message",
+    client,
+  });
+
   return {
     ok: true,
     reply: aiResult.data.reply,
     citations,
     isCrisisIntervention: false,
+    userMessage: savedUserMessage,
+    assistantMessage: savedAssistantMessage,
   };
 }

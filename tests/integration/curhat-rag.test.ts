@@ -6,6 +6,12 @@ import { seedFallbackQuestions } from "@/lib/questions/seed-bank";
 import { retrieveOpenFactsForUser } from "@/lib/curhat/retrieval";
 import { runCurhatTurn } from "@/lib/curhat/service";
 import type { AiRuntimeConfig } from "@/lib/ai";
+import { createSessionToken } from "@/lib/session-token";
+import { GET as curhatGet, DELETE as curhatDelete } from "@/app/api/curhat/route";
+import {
+  listCurhatMessages,
+  clearCurhatMessages,
+} from "@/lib/curhat/repository";
 import {
   sendMessage as sendChatMessage,
   deleteMessage as deleteChatMessage,
@@ -106,7 +112,8 @@ describe("Curhat AI RAG, privacy, consent, and citation verification", () => {
     expect(joined).not.toContain("RAHASIA_SOAL_DISKIP");
   });
 
-  it("rejects hallucinated fact IDs, never sends curhat to Gemini, and never stores curhat text in DB", async () => {
+  it("rejects hallucinated fact IDs, never sends curhat to Gemini, and saves curhat privately per user only in curhat_messages", async () => {
+    setTestDbClient(db);
     await db.execute("UPDATE users SET ai_consent = 1");
 
     let calledUrl = "";
@@ -142,7 +149,7 @@ describe("Curhat AI RAG, privacy, consent, and citation verification", () => {
       );
     };
 
-    const secretCurhatText = "CURHAT_PRIBADI_TIDAK_BOLEH_DISIMPAN_99182";
+    const secretCurhatText = "CURHAT_PRIBADI_HARUS_DISIMPAN_PRIVAT_99182";
     const turn = await runCurhatTurn({
       userId: u1.id,
       userNickname: u1.nickname,
@@ -174,12 +181,104 @@ describe("Curhat AI RAG, privacy, consent, and citation verification", () => {
     expect(sentBody).not.toContain("RAHASIA_BELUM_TERBUKA");
     expect(sentBody).not.toContain("RAHASIA_SOAL_DISKIP");
 
-    // Pastikan tidak ada teks curhat di seluruh tabel database
+    // Curhat user + balasan AI & sitasi tersimpan di curhat_messages milik u1
+    const u1History = await listCurhatMessages(u1.id, 50, db);
+    expect(u1History).toHaveLength(2);
+    expect(u1History[0]).toMatchObject({ role: "user", content: secretCurhatText });
+    expect(u1History[1]).toMatchObject({
+      role: "assistant",
+      content: "Pelan-pelan ya, dia sempat cerita butuh dipeluk saat capek.",
+      isCrisisIntervention: false,
+      isDraft: false,
+    });
+    expect(u1History[1].citations).toHaveLength(1);
+
+    // Isolasi ketat: u2 tidak bisa melihat curhat u1 melalui history maupun RAG
+    const u2History = await listCurhatMessages(u2.id, 50, db);
+    expect(u2History).toHaveLength(0);
+    const u2Facts = await retrieveOpenFactsForUser({
+      userId: u2.id,
+      query: secretCurhatText,
+      client: db,
+    });
+    expect(JSON.stringify(u2Facts)).not.toContain(secretCurhatText);
+
+    // Pastikan tidak ada teks curhat bocor ke tabel lain (chat berdua, game, usage)
     const tables = ["ai_usage", "ai_cooldowns", "answers", "rate_limits", "users", "sessions", "messages"];
     for (const tbl of tables) {
       const rows = await db.execute(`SELECT * FROM ${tbl}`);
       expect(JSON.stringify(rows.rows)).not.toContain(secretCurhatText);
     }
+
+    // Uji API GET & DELETE /api/curhat dengan isolasi user + CSRF check
+    const c1 = `session=${await createSessionToken({ userId: u1.id, nickname: u1.nickname })}`;
+    const c2 = `session=${await createSessionToken({ userId: u2.id, nickname: u2.nickname })}`;
+
+    const getU1Res = await curhatGet(
+      new Request("http://localhost:3000/api/curhat", {
+        headers: { host: "localhost:3000", cookie: c1 },
+      })
+    );
+    expect(getU1Res.status).toBe(200);
+    const getU1Json = await getU1Res.json();
+    expect(getU1Json.history).toHaveLength(2);
+    expect(getU1Json.history[0].content).toBe(secretCurhatText);
+
+    const getU2Res = await curhatGet(
+      new Request("http://localhost:3000/api/curhat", {
+        headers: { host: "localhost:3000", cookie: c2 },
+      })
+    );
+    const getU2Json = await getU2Res.json();
+    expect(getU2Json.history).toHaveLength(0);
+
+    // DELETE dengan origin asing ditolak CSRF 403
+    const csrfDelRes = await curhatDelete(
+      new Request("http://localhost:3000/api/curhat", {
+        method: "DELETE",
+        headers: {
+          host: "localhost:3000",
+          origin: "https://evil.example",
+          cookie: c1,
+        },
+      })
+    );
+    expect(csrfDelRes.status).toBe(403);
+    expect((await listCurhatMessages(u1.id, 50, db))).toHaveLength(2);
+
+    // Simpan juga curhatan user bila AI sedang 503 agar tidak hilang
+    const downRes = await runCurhatTurn({
+      userId: u2.id,
+      userNickname: u2.nickname,
+      messages: [{ role: "user", content: "CURHAT_U2_SAAT_AI_MATI" }],
+      actionMode: "chat",
+      deps: {
+        fetchImpl: async () => new Response("error", { status: 503 }),
+        sleep: async () => {},
+      },
+      configOverride: mockAiConfig,
+      client: db,
+    });
+    expect(downRes.ok).toBe(false);
+    expect(await listCurhatMessages(u2.id, 50, db)).toHaveLength(1);
+
+    // DELETE milik u1 menghapus curhat u1 saja tanpa menyentuh u2
+    const delU1Res = await curhatDelete(
+      new Request("http://localhost:3000/api/curhat", {
+        method: "DELETE",
+        headers: {
+          host: "localhost:3000",
+          origin: "http://localhost:3000",
+          cookie: c1,
+        },
+      })
+    );
+    expect(delU1Res.status).toBe(200);
+    expect(await listCurhatMessages(u1.id, 50, db)).toHaveLength(0);
+    expect(await listCurhatMessages(u2.id, 50, db)).toHaveLength(1);
+
+    await clearCurhatMessages(u2.id, db);
+    expect(await listCurhatMessages(u2.id, 50, db)).toHaveLength(0);
   });
 
   it("prioritizes FTS/remembered chat with neighbors automatically without consent toggle and excludes deleted messages", async () => {

@@ -9,6 +9,10 @@ import {
   parseJsonBody,
 } from "@/lib/api-helpers";
 import { runCurhatTurn } from "@/lib/curhat/service";
+import {
+  clearCurhatMessages,
+  listCurhatMessages,
+} from "@/lib/curhat/repository";
 
 const curhatRequestSchema = z.object({
   actionMode: z.enum(["chat", "draft_message"]).default("chat"),
@@ -31,11 +35,14 @@ export async function GET(request: Request) {
     );
   }
 
-  const availability = await checkCurhatAvailability();
-  const partnerRes = await db.execute({
-    sql: "SELECT nickname, ai_consent, ai_chat_consent FROM users WHERE id != ? ORDER BY id ASC LIMIT 1",
-    args: [user.userId],
-  });
+  const [availability, partnerRes, history] = await Promise.all([
+    checkCurhatAvailability(),
+    db.execute({
+      sql: "SELECT nickname, ai_consent, ai_chat_consent FROM users WHERE id != ? ORDER BY id ASC LIMIT 1",
+      args: [user.userId],
+    }),
+    listCurhatMessages(user.userId),
+  ]);
   const partner = partnerRes.rows[0];
 
   return NextResponse.json(
@@ -57,6 +64,7 @@ export async function GET(request: Request) {
             aiChatConsent: Number(partner.ai_chat_consent ?? 0) === 1,
           }
         : null,
+      history,
     },
     { headers: NO_STORE_HEADERS }
   );
@@ -98,6 +106,8 @@ export async function POST(request: Request) {
         reply: result.reply,
         citations: result.citations,
         isCrisisIntervention: result.isCrisisIntervention,
+        userMessage: result.userMessage ?? null,
+        assistantMessage: result.assistantMessage ?? null,
       },
       { headers: NO_STORE_HEADERS }
     );
@@ -106,6 +116,21 @@ export async function POST(request: Request) {
     return NextResponse.json(
       { error: "Curhat sedang tidak tersedia" },
       { status: 503, headers: NO_STORE_HEADERS }
+    );
+  }
+}
+
+export async function DELETE(request: Request) {
+  const auth = await authenticateMutation(request);
+  if ("errorResponse" in auth) return auth.errorResponse;
+
+  try {
+    await clearCurhatMessages(auth.user.userId);
+    return NextResponse.json({ ok: true }, { headers: NO_STORE_HEADERS });
+  } catch {
+    return NextResponse.json(
+      { error: "Gagal menghapus riwayat curhat" },
+      { status: 500, headers: NO_STORE_HEADERS }
     );
   }
 }

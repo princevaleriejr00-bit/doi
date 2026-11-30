@@ -2,7 +2,10 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
-import type { VerifiedCitation } from "@/lib/curhat/types";
+import type {
+  StoredCurhatMessage,
+  VerifiedCitation,
+} from "@/lib/curhat/types";
 import { useOptionalChatContext } from "@/components/chat/ChatProvider";
 import { CurhatLogo } from "@/components/curhat/CurhatLogo";
 
@@ -16,6 +19,7 @@ interface CurhatStatusResponse {
   partner: {
     nickname: string;
   } | null;
+  history?: StoredCurhatMessage[];
 }
 
 interface UiChatMessage {
@@ -27,6 +31,18 @@ interface UiChatMessage {
   isDraft?: boolean;
 }
 
+function mapStoredHistory(history?: StoredCurhatMessage[]): UiChatMessage[] {
+  if (!Array.isArray(history)) return [];
+  return history.map((m) => ({
+    id: `db-${m.id}`,
+    role: m.role,
+    content: m.content,
+    citations: m.citations,
+    isCrisisIntervention: m.isCrisisIntervention,
+    isDraft: m.isDraft,
+  }));
+}
+
 export function CurhatClient() {
   const router = useRouter();
   const chatContext = useOptionalChatContext();
@@ -36,10 +52,12 @@ export function CurhatClient() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Semua chat curhat HANYA disimpan di state memori React (hilang saat reload/tutup)
+  // Riwayat curhat tersimpan privat per pengguna di database
   const [messages, setMessages] = useState<UiChatMessage[]>([]);
   const [inputText, setInputText] = useState("");
   const [sending, setSending] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -66,6 +84,7 @@ export function CurhatClient() {
         return;
       }
       setStatusData(data);
+      setMessages(mapStoredHistory(data.history));
     } catch {
       setLoadError("Gagal memuat halaman Curhat. Periksa koneksi internetmu.");
     } finally {
@@ -83,6 +102,7 @@ export function CurhatClient() {
           return;
         }
         setStatusData(data);
+        setMessages(mapStoredHistory(data.history));
       })
       .catch(() => {
         if (active) {
@@ -104,16 +124,18 @@ export function CurhatClient() {
   }, [messages.length, sending]);
 
   const sendTurn = async (actionMode: "chat" | "draft_message") => {
-    if (sending) return;
+    if (sending || clearing) return;
     const trimmed = inputText.trim();
     if (actionMode === "chat" && !trimmed) return;
+    setConfirmClear(false);
 
+    const tempUserId = `u-${Date.now()}`;
     const nextMessages: UiChatMessage[] =
       actionMode === "chat"
         ? [
             ...messages,
             {
-              id: `u-${Date.now()}`,
+              id: tempUserId,
               role: "user",
               content: trimmed,
             },
@@ -121,7 +143,7 @@ export function CurhatClient() {
         : [
             ...messages,
             {
-              id: `u-${Date.now()}`,
+              id: tempUserId,
               role: "user",
               content:
                 trimmed ||
@@ -142,7 +164,7 @@ export function CurhatClient() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           actionMode,
-          messages: nextMessages.map((m) => ({
+          messages: nextMessages.slice(-12).map((m) => ({
             role: m.role,
             content: m.content,
           })),
@@ -160,10 +182,21 @@ export function CurhatClient() {
         return;
       }
 
+      const persistedUserId = data.userMessage?.id
+        ? `db-${data.userMessage.id}`
+        : tempUserId;
+      const persistedAssistantId = data.assistantMessage?.id
+        ? `db-${data.assistantMessage.id}`
+        : `a-${Date.now()}`;
+
       setMessages([
-        ...nextMessages,
+        ...nextMessages.slice(0, -1),
         {
-          id: `a-${Date.now()}`,
+          ...nextMessages[nextMessages.length - 1],
+          id: persistedUserId,
+        },
+        {
+          id: persistedAssistantId,
           role: "assistant",
           content: String(data.reply),
           citations: Array.isArray(data.citations) ? data.citations : [],
@@ -175,6 +208,29 @@ export function CurhatClient() {
       setChatError("Koneksi terganggu. Pesan tidak terkirim.");
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleClearHistory = async () => {
+    if (sending || clearing) return;
+    setClearing(true);
+    setChatError(null);
+    try {
+      const res = await fetch("/api/curhat", { method: "DELETE" });
+      if (res.status === 401) {
+        router.push("/login");
+        return;
+      }
+      if (!res.ok) {
+        setChatError("Gagal menghapus riwayat curhat.");
+        return;
+      }
+      setMessages([]);
+      setConfirmClear(false);
+    } catch {
+      setChatError("Koneksi terganggu. Riwayat curhat belum terhapus.");
+    } finally {
+      setClearing(false);
     }
   };
 
@@ -230,7 +286,7 @@ export function CurhatClient() {
                 Curhat AI
               </h1>
               <p className="text-xs text-slate-500">
-                Ruang pribadi {statusData.user.nickname} · tidak tersimpan
+                Ruang pribadi {statusData.user.nickname} · tersimpan privat
               </p>
             </div>
           </div>
@@ -411,22 +467,42 @@ export function CurhatClient() {
             <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
-                disabled={sending}
+                disabled={sending || clearing}
                 onClick={() => void sendTurn("draft_message")}
                 className="flex-1 py-2.5 px-3 rounded-xl border border-pink-300 bg-pink-50 hover:bg-pink-100 text-pink-900 text-xs font-medium min-h-[44px] transition-colors disabled:opacity-50"
               >
                 Bantu aku ngomong ke dia
               </button>
-              {messages.length > 0 && (
-                <button
-                  type="button"
-                  disabled={sending}
-                  onClick={() => setMessages([])}
-                  className="py-2.5 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 text-xs min-h-[44px]"
-                >
-                  Hapus chat
-                </button>
-              )}
+              {messages.length > 0 &&
+                (confirmClear ? (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={sending || clearing}
+                      onClick={() => void handleClearHistory()}
+                      className="py-2.5 px-3 rounded-xl border border-red-300 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-medium min-h-[44px] disabled:opacity-50"
+                    >
+                      {clearing ? "Menghapus..." : "Yakin hapus?"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={clearing}
+                      onClick={() => setConfirmClear(false)}
+                      className="py-2.5 px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 text-xs min-h-[44px]"
+                    >
+                      Batal
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={sending || clearing}
+                    onClick={() => setConfirmClear(true)}
+                    className="py-2.5 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 text-xs min-h-[44px]"
+                  >
+                    Hapus chat
+                  </button>
+                ))}
             </div>
           </div>
         </section>
