@@ -1,14 +1,20 @@
 "use client";
 
-import type { PlayerView, SessionHistoryItem } from "@/lib/game/types";
-import type { QuestionMode } from "@/lib/questions/validator";
+import type {
+  DrawingHistoryItem,
+  PlayerView,
+  SessionHistoryItem,
+} from "@/lib/game/types";
+import type { GameMode } from "@/lib/questions/validator";
+import { DrawingCanvas } from "./DrawingCanvas";
 
 interface FinishedSummaryProps {
-  mode: QuestionMode;
+  mode: GameMode;
   me: PlayerView;
   partner: PlayerView | null;
   scores: { myScore: number; partnerScore: number; maxScore: number };
   history: SessionHistoryItem[];
+  drawingHistory?: DrawingHistoryItem[];
   onPlayAgain: () => void;
   onBackToLobby: () => void;
 }
@@ -19,36 +25,43 @@ export function FinishedSummary({
   partner,
   scores,
   history,
+  drawingHistory = [],
   onPlayAgain,
   onBackToLobby,
 }: FinishedSummaryProps) {
   const revealedHistory = history.filter(
     (item) => !item.skipped && item.myAnswer !== null && item.partnerAnswer !== null
   );
+  const showScoreboard = mode === "kenal" || mode === "gambar";
 
   return (
     <section className="flex flex-col gap-5 animate-fade-in">
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 text-center">
         <div className="text-3xl mb-2" aria-hidden="true">
-          {mode === "kenal" ? "🎉" : "🤍"}
+          {mode === "kenal" ? "🎉" : mode === "gambar" ? "🎨" : "🤍"}
         </div>
         <h2 className="text-xl font-semibold text-slate-900">
-          {mode === "kenal" ? "Sesi Seberapa Kenal Selesai!" : "Sesi Kotak Jujur Selesai"}
+          {mode === "kenal"
+            ? "Sesi Seberapa Kenal Selesai!"
+            : mode === "gambar"
+              ? "Sesi Tebak Gambar Selesai!"
+              : "Sesi Kotak Jujur Selesai"}
         </h2>
         <p className="text-sm text-slate-500 mt-1">
           {mode === "kenal"
             ? "Ini skor tebakan kalian berdua:"
-            : "Terima kasih sudah saling mendengarkan dengan jujur."}
+            : mode === "gambar"
+              ? "Skor penebak dari ronde yang berhasil ditebak:"
+              : "Terima kasih sudah saling mendengarkan dengan jujur."}
         </p>
 
-        {mode === "kenal" && (
+        {showScoreboard && (
           <div className="grid grid-cols-2 gap-3 mt-5">
             <div
-              className={`p-4 rounded-xl border ${
-                me.theme === "blue"
+              className={`p-4 rounded-xl border ${me.theme === "blue"
                   ? "border-blue-200 bg-blue-50"
                   : "border-pink-200 bg-pink-50"
-              }`}
+                }`}
             >
               <p className="text-xs font-medium text-slate-600">{me.nickname}</p>
               <p className="text-2xl font-bold text-slate-900 mt-1">
@@ -56,11 +69,10 @@ export function FinishedSummary({
               </p>
             </div>
             <div
-              className={`p-4 rounded-xl border ${
-                partner?.theme === "pink"
+              className={`p-4 rounded-xl border ${partner?.theme === "pink"
                   ? "border-pink-200 bg-pink-50"
                   : "border-blue-200 bg-blue-50"
-              }`}
+                }`}
             >
               <p className="text-xs font-medium text-slate-600">
                 {partner?.nickname ?? "Pasangan"}
@@ -72,6 +84,45 @@ export function FinishedSummary({
           </div>
         )}
       </div>
+
+      {/* Galeri Tebak Gambar */}
+      {mode === "gambar" && drawingHistory.length > 0 && (
+        <div className="flex flex-col gap-3">
+          <h3 className="text-sm font-semibold text-slate-700">
+            Galeri papan tulis ({drawingHistory.length} ronde)
+          </h3>
+          {drawingHistory.map((item) => (
+            <div
+              key={item.position}
+              className="p-4 rounded-2xl border border-slate-200 bg-white flex flex-col gap-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="font-semibold text-slate-900 text-sm">
+                    {item.word}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    Pelukis: {item.drawerNickname} · Penebak: {item.guesserNickname}
+                  </p>
+                </div>
+                <span
+                  className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full ${item.solved
+                      ? "bg-green-100 text-green-700"
+                      : "bg-slate-100 text-slate-600"
+                    }`}
+                >
+                  {item.solved
+                    ? `Tertebak (+1 ${item.guesserNickname})`
+                    : item.timedOut
+                      ? "Waktu habis"
+                      : "Menyerah"}
+                </span>
+              </div>
+              <DrawingCanvas strokes={item.strokes} editable={false} />
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Ringkasan */}
       {history.length > 0 && (

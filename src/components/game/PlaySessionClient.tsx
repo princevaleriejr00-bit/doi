@@ -2,11 +2,12 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
-import type { SessionStateView } from "@/lib/game/types";
+import type { DrawingStroke, SessionStateView } from "@/lib/game/types";
 import { useOptionalChatContext } from "@/components/chat/ChatProvider";
 import { WaitingRoom } from "./WaitingRoom";
 import { KenalQuestionView } from "./KenalQuestionView";
 import { JujurQuestionView } from "./JujurQuestionView";
+import { GambarRoundView } from "./GambarRoundView";
 import { FinishedSummary } from "./FinishedSummary";
 
 const BASE_POLL_MS = 1500;
@@ -244,9 +245,68 @@ export function PlaySessionClient() {
   };
 
   const handleNext = () => {
-    if (!state?.currentQuestion) return;
+    const pos =
+      state?.currentQuestion?.position ?? state?.currentDrawingRound?.position;
+    if (pos === undefined) return;
     setSkipBanner(false);
-    void postAction("next", { position: state.currentQuestion.position });
+    void postAction("next", { position: pos });
+  };
+
+  const handleSyncStrokes = useCallback(
+    async (
+      position: number,
+      strokes: DrawingStroke[],
+      revision: number
+    ): Promise<{ ok: boolean; timedOut?: boolean }> => {
+      try {
+        const res = await fetch(`/api/sessions/${sessionId}/draw`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ position, strokes, revision }),
+        });
+        if (res.status === 401) {
+          router.push("/login");
+          return { ok: false };
+        }
+        if (!res.ok) return { ok: false };
+        const data = (await res.json().catch(() => ({}))) as {
+          timedOut?: boolean;
+        };
+        return { ok: true, timedOut: Boolean(data.timedOut) };
+      } catch {
+        return { ok: false };
+      }
+    },
+    [router, sessionId]
+  );
+
+  const handleRefreshState = useCallback(() => {
+    void fetchState();
+  }, [fetchState]);
+
+  const handleSubmitGuess = (guess: string) => {
+    if (!state?.currentDrawingRound) return;
+    void postAction("guess", {
+      position: state.currentDrawingRound.position,
+      action: "guess",
+      guess,
+    });
+  };
+
+  const handleRequestHint = () => {
+    if (!state?.currentDrawingRound) return;
+    void postAction("guess", {
+      position: state.currentDrawingRound.position,
+      action: "hint",
+    });
+  };
+
+  const handleGiveUp = () => {
+    if (!state?.currentDrawingRound) return;
+    void postAction("guess", {
+      position: state.currentDrawingRound.position,
+      action: "give_up",
+    });
   };
 
   const handleSkip = () => {
@@ -319,7 +379,11 @@ export function PlaySessionClient() {
   }
 
   const modeLabel =
-    state.session.mode === "kenal" ? "Seberapa Kenal" : "Kotak Jujur";
+    state.session.mode === "kenal"
+      ? "Seberapa Kenal"
+      : state.session.mode === "gambar"
+        ? "Tebak Gambar"
+        : "Kotak Jujur";
 
   return (
     <main className="flex-1 flex flex-col px-4 py-5 pb-24 max-w-sm mx-auto w-full">
@@ -404,40 +468,57 @@ export function PlaySessionClient() {
         />
       )}
 
-      {state.session.status === "playing" && state.currentQuestion && (
-        <>
-          {state.partner?.left && (
-            <div className="mb-4 p-3 rounded-xl border border-amber-200 bg-amber-50 text-xs text-amber-800">
-              Pasangan keluar dari sesi ini.
-            </div>
-          )}
-          {state.session.mode === "kenal" ? (
-            <KenalQuestionView
-              key={state.currentQuestion.questionId}
-              question={state.currentQuestion}
-              totalQuestions={state.session.totalQuestions}
-              me={state.me}
-              partner={state.partner}
-              scores={state.scores}
-              busy={busy}
-              onSubmitAnswer={handleSubmitKenal}
-              onNext={handleNext}
-            />
-          ) : (
-            <JujurQuestionView
-              key={state.currentQuestion.questionId}
-              question={state.currentQuestion}
-              totalQuestions={state.session.totalQuestions}
-              me={state.me}
-              partner={state.partner}
-              busy={busy}
-              onSubmitAnswer={handleSubmitJujur}
-              onSkip={handleSkip}
-              onNext={handleNext}
-            />
-          )}
-        </>
-      )}
+      {state.session.status === "playing" &&
+        (state.currentQuestion || state.currentDrawingRound) && (
+          <>
+            {state.partner?.left && (
+              <div className="mb-4 p-3 rounded-xl border border-amber-200 bg-amber-50 text-xs text-amber-800">
+                Pasangan keluar dari sesi ini.
+              </div>
+            )}
+            {state.session.mode === "gambar" && state.currentDrawingRound ? (
+              <GambarRoundView
+                key={state.currentDrawingRound.position}
+                round={state.currentDrawingRound}
+                totalRounds={state.session.totalQuestions}
+                me={state.me}
+                partner={state.partner}
+                scores={state.scores}
+                busy={busy}
+                onSyncStrokes={handleSyncStrokes}
+                onSubmitGuess={handleSubmitGuess}
+                onRequestHint={handleRequestHint}
+                onGiveUp={handleGiveUp}
+                onNext={handleNext}
+                onRefreshState={handleRefreshState}
+              />
+            ) : state.session.mode === "kenal" && state.currentQuestion ? (
+              <KenalQuestionView
+                key={state.currentQuestion.questionId}
+                question={state.currentQuestion}
+                totalQuestions={state.session.totalQuestions}
+                me={state.me}
+                partner={state.partner}
+                scores={state.scores}
+                busy={busy}
+                onSubmitAnswer={handleSubmitKenal}
+                onNext={handleNext}
+              />
+            ) : state.currentQuestion ? (
+              <JujurQuestionView
+                key={state.currentQuestion.questionId}
+                question={state.currentQuestion}
+                totalQuestions={state.session.totalQuestions}
+                me={state.me}
+                partner={state.partner}
+                busy={busy}
+                onSubmitAnswer={handleSubmitJujur}
+                onSkip={handleSkip}
+                onNext={handleNext}
+              />
+            ) : null}
+          </>
+        )}
 
       {state.session.status === "finished" && (
         <FinishedSummary
@@ -446,6 +527,7 @@ export function PlaySessionClient() {
           partner={state.partner}
           scores={state.scores}
           history={state.history}
+          drawingHistory={state.drawingHistory}
           onPlayAgain={() => void handlePlayAgain()}
           onBackToLobby={() => router.push("/lobby")}
         />

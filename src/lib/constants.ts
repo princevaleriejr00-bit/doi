@@ -7,6 +7,12 @@ export const BCRYPT_SALT_ROUNDS = 12;
 
 export const KENAL_SESSION_SIZE = 10;
 export const JUJUR_SESSION_SIZE = 5;
+export const GAMBAR_ROUNDS_PER_PLAYER = 1;
+export const GAMBAR_ROUND_DURATION_SEC = 120;
+export const GAMBAR_MAX_HINTS = 2;
+export const GAMBAR_MAX_STROKES = 250;
+export const GAMBAR_MAX_STROKE_POINTS = 500;
+export const GAMBAR_MAX_STROKES_BYTES = 80_000;
 export const QUESTION_BATCH_SIZE = 20;
 export const FALLBACK_SEED_COUNT_PER_MODE = 30;
 

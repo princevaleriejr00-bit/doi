@@ -2,6 +2,7 @@ import { z } from "zod";
 import { isTooSimilarQuestion, normalizeQuestionText } from "./normalize";
 
 export type QuestionMode = "kenal" | "jujur";
+export type GameMode = QuestionMode | "gambar";
 
 export const kenalQuestionSchema = z.object({
   text: z.string().trim().min(12).max(240),

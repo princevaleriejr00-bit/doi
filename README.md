@@ -7,9 +7,10 @@ Website privat untuk dua orang bermain bersama secara live, mengobrol jujur tanp
 1. **Login Privat 2 Akun:** Pilih nama + PIN 6 digit (di-hash `bcrypt` cost 12, rate limit 5× salah kunci 15 menit, cookie `httpOnly`, perlindungan CSRF, `noindex`).
 2. **Seberapa Kenal (Live):** 10 soal pilihan ganda (4 opsi). Isi jawaban sendiri + tebakan jawaban pasangan. Jawaban pasangan tidak dikirim server sebelum dua-duanya mengirim.
 3. **Kotak Jujur (Live):** 5 pertanyaan terbuka bertahap dari Level 1 (ringan) ke Level 3 (dalam), dengan tombol **Belum siap jawab** untuk melewati soal bersama tanpa membuka jawaban yang sudah masuk.
-4. **Chat Mengambang & Web Push:** Bubble chat privat yang bisa digeser & menempel ke tepi layar, tampil di semua halaman setelah login (tanpa mereset state game), mendukung emoji, cursor pagination, tanda dibaca (`Dibaca ✓✓`), **Ingat ini**, hapus pesan sendiri, sinkronisasi gabungan `/api/sync`, serta notifikasi Web Push (payload aman tanpa isi pesan).
-5. **Curhat AI (Privat):** Riwayat Curhat AI tersimpan secara **privat per akun** di tabel `curhat_messages` (tidak terlihat oleh pasangan dan dapat dihapus kapan saja dengan tombol **Hapus chat**) serta bisa langsung dipakai tanpa perlu menyalakan toggle izin atau layar persetujuan. Hanya memakai OpenRouter dengan `provider.data_collection: "deny"`, konteks RAG terbatas pada jawaban game terbuka (tidak di-skip) serta pesan chat aktif (non-deleted), deteksi tanda bahaya/krisis, dan tombol **Bantu aku ngomong ke dia** (draf bisa langsung dimasukkan ke kotak ketik chat).
-6. **Tahan AI Mati:** Tersedia 32 soal cadangan per mode melalui seed sehingga game tetap berjalan penuh meski semua provider AI mati.
+4. **Tebak Gambar (Live):** Game melukis di papan tulis & menebak bergantian. Pelukis memakai alat kuas bebas, kotak, bulat, segitiga, penghapus, warna, & Undo; penebak melihat goresan live, dapat membuka maks 2 huruf petunjuk, batas waktu 2 menit/ronde, ronde otomatis mengikuti jumlah pemain, dan skor hanya untuk penebak.
+5. **Chat Mengambang & Web Push:** Bubble chat privat yang bisa digeser & menempel ke tepi layar, tampil di semua halaman setelah login (tanpa mereset state game), mendukung emoji, cursor pagination, tanda dibaca (`Dibaca ✓✓`), **Ingat ini**, hapus pesan sendiri, sinkronisasi gabungan `/api/sync`, serta notifikasi Web Push (payload aman tanpa isi pesan).
+6. **Curhat AI (Privat):** Riwayat Curhat AI tersimpan secara **privat per akun** di tabel `curhat_messages` (tidak terlihat oleh pasangan dan dapat dihapus kapan saja dengan tombol **Hapus chat**) serta bisa langsung dipakai tanpa perlu menyalakan toggle izin atau layar persetujuan. Hanya memakai OpenRouter dengan `provider.data_collection: "deny"`, konteks RAG terbatas pada jawaban game terbuka (tidak di-skip) serta pesan chat aktif (non-deleted), deteksi tanda bahaya/krisis, dan tombol **Bantu aku ngomong ke dia** (draf bisa langsung dimasukkan ke kotak ketik chat). *(Sementara disembunyikan dari UI Lobby selama pengembangan.)*
+7. **Tahan AI Mati:** Tersedia 32 soal cadangan per mode (`kenal` & `jujur`) serta 50+ kata `Tebak Gambar` melalui seed sehingga seluruh game tetap berjalan penuh meski semua provider AI mati.
 
 ---
 
@@ -79,6 +80,7 @@ Migrasi berada di `src/lib/migrations/` dan dicatat di tabel `schema_migrations`
 - `003_answers_fts`: tabel FTS5 `answers_fts` + trigger sinkronisasi otomatis.
 - `004_chat_and_push`: tabel `messages`, `chat_reads`, `push_subscriptions`, `users.ai_chat_consent`, serta FTS5 `messages_fts` + trigger sinkronisasi (pesan terhapus otomatis keluar dari indeks).
 - `005_curhat_messages`: tabel `curhat_messages` terisolasi per `user_id` untuk menyimpan riwayat Curhat AI secara privat.
+- `006_tebak_gambar`: memperluas `sessions.mode` (`'gambar'`), tabel `drawing_prompts`, dan tabel `drawing_rounds`.
 
 ### Seed 2 akun & soal cadangan
 ```bash

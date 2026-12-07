@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import type { QuestionMode } from "@/lib/questions/validator";
+import type { GameMode } from "@/lib/questions/validator";
 import { getActivePushEndpoint } from "@/lib/push/client";
 import { CurhatLogo } from "@/components/curhat/CurhatLogo";
 
@@ -18,7 +18,7 @@ interface User {
 
 interface ActiveSessionInfo {
   id: number;
-  mode: QuestionMode;
+  mode: GameMode;
   status: "waiting" | "playing" | "finished";
 }
 
@@ -31,7 +31,7 @@ export default function LobbyPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [joiningMode, setJoiningMode] = useState<QuestionMode | null>(null);
+  const [joiningMode, setJoiningMode] = useState<GameMode | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
 
   const fetchLobbyData = useCallback(async () => {
@@ -100,7 +100,7 @@ export default function LobbyPage() {
     };
   }, [fetchLobbyData, router]);
 
-  const handleStartMode = async (mode: QuestionMode) => {
+  const handleStartMode = async (mode: GameMode) => {
     if (joiningMode) return;
     setJoiningMode(mode);
     setActionError(null);
@@ -218,7 +218,11 @@ export default function LobbyPage() {
           <p className="text-sm text-blue-900 mt-1">
             Mode{" "}
             <strong>
-              {activeSession.mode === "kenal" ? "Seberapa Kenal" : "Kotak Jujur"}
+              {activeSession.mode === "kenal"
+                ? "Seberapa Kenal"
+                : activeSession.mode === "gambar"
+                  ? "Tebak Gambar"
+                  : "Kotak Jujur"}
             </strong>{" "}
             ({activeSession.status === "waiting" ? "Menunggu siap" : "Sedang main"})
           </p>
@@ -298,6 +302,36 @@ export default function LobbyPage() {
               </div>
               <p className="text-sm text-slate-500 mt-1 leading-relaxed">
                 Jawab pertanyaan terbuka bareng — 5 soal bertahap
+              </p>
+            </div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          disabled={joiningMode !== null}
+          onClick={() => void handleStartMode("gambar")}
+          className="
+            text-left p-5 rounded-2xl border-2 border-slate-200 bg-white
+            hover:border-blue-400 hover:bg-blue-50/40 hover:shadow-sm
+            transition-all duration-150 cursor-pointer disabled:opacity-60
+          "
+        >
+          <div className="flex items-start gap-4">
+            <span className="text-2xl mt-0.5" aria-hidden="true">
+              🎨
+            </span>
+            <div className="flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-semibold text-base text-slate-900">
+                  Tebak Gambar
+                </h2>
+                <span className="text-xs bg-amber-100 text-amber-800 px-2.5 py-0.5 rounded-full font-medium">
+                  {joiningMode === "gambar" ? "Membuka..." : "Main live"}
+                </span>
+              </div>
+              <p className="text-sm text-slate-500 mt-1 leading-relaxed">
+                Melukis di papan tulis &amp; tebak bergantian — 2 menit per ronde
               </p>
             </div>
           </div>

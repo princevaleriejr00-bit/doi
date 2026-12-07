@@ -10,7 +10,7 @@ async function main() {
   await runMigrations(client);
   const res = await seedFallbackQuestions(client);
   console.log(
-    `Soal cadangan ditambahkan: kenal=${res.insertedKenal}, jujur=${res.insertedJujur}`
+    `Soal cadangan ditambahkan: kenal=${res.insertedKenal}, jujur=${res.insertedJujur}, gambar=${res.insertedGambar}`
   );
 
   const counts = await client.execute(

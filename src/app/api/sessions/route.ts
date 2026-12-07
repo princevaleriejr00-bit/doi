@@ -9,7 +9,7 @@ import {
 import { joinOrCreateSession } from "@/lib/game/session-service";
 
 const createSessionSchema = z.object({
-  mode: z.enum(["kenal", "jujur"]),
+  mode: z.enum(["kenal", "jujur", "gambar"]),
 });
 
 export async function POST(request: Request) {

@@ -56,6 +56,8 @@ describe("versioned database migrations", () => {
         "chat_reads",
         "push_subscriptions",
         "curhat_messages",
+        "drawing_prompts",
+        "drawing_rounds",
         "schema_migrations",
       ])
     );

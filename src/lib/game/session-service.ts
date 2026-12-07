@@ -2,7 +2,15 @@ import type { Client, Transaction } from "@libsql/client";
 import { db as defaultDb } from "@/lib/db";
 import { JUJUR_SESSION_SIZE, KENAL_SESSION_SIZE } from "@/lib/constants";
 import { ensureQuestionStock } from "@/lib/questions/generator";
-import type { QuestionMode } from "@/lib/questions/validator";
+import type { QuestionMode, GameMode } from "@/lib/questions/validator";
+import { GameServiceError } from "./errors";
+import {
+  advanceDrawingRound,
+  getDrawingSessionViewData,
+  initDrawingRoundsForSession,
+  submitDrawingAction,
+  type DrawingGuessAction,
+} from "./drawing-service";
 import { computeKenalScores } from "./scoring";
 import type {
   ActiveQuestionView,
@@ -14,13 +22,7 @@ import type {
 
 const PARTNER_ONLINE_WINDOW_MS = 8000;
 
-export class GameServiceError extends Error {
-  readonly status: number;
-  constructor(message: string, status = 400) {
-    super(message);
-    this.status = status;
-  }
-}
+export { GameServiceError };
 
 function getSessionSize(mode: QuestionMode): number {
   return mode === "kenal" ? KENAL_SESSION_SIZE : JUJUR_SESSION_SIZE;
@@ -153,7 +155,7 @@ async function pickSessionQuestionIds(
  */
 export async function joinOrCreateSession(
   userId: number,
-  mode: QuestionMode,
+  mode: GameMode,
   client: Client = defaultDb
 ): Promise<{ sessionId: number }> {
   const nowIso = new Date().toISOString();
@@ -265,7 +267,7 @@ export async function joinOrCreateSession(
 export async function getActiveSessionForUser(
   userId: number,
   client: Client = defaultDb
-): Promise<{ id: number; mode: QuestionMode; status: SessionStatus } | null> {
+): Promise<{ id: number; mode: GameMode; status: SessionStatus } | null> {
   const res = await client.execute({
     sql: `SELECT s.id, s.mode, s.status
           FROM sessions s
@@ -282,7 +284,7 @@ export async function getActiveSessionForUser(
   const row = res.rows[0];
   return {
     id: Number(row.id),
-    mode: String(row.mode) as QuestionMode,
+    mode: String(row.mode) as GameMode,
     status: String(row.status) as SessionStatus,
   };
 }
@@ -303,9 +305,9 @@ export async function setPlayerReady(
   if (checkRes.rows.length === 0) {
     throw new GameServiceError("Sesi tidak ditemukan", 404);
   }
-  const mode = String(checkRes.rows[0].mode) as QuestionMode;
+  const mode = String(checkRes.rows[0].mode) as GameMode;
 
-  if (ready && String(checkRes.rows[0].status) === "waiting") {
+  if (ready && String(checkRes.rows[0].status) === "waiting" && mode !== "gambar") {
     await ensureQuestionStock(mode, {}, undefined, client);
   }
 
@@ -342,31 +344,36 @@ export async function setPlayerReady(
       });
 
       const allReady =
-        playersRes.rows.length === 2 &&
+        playersRes.rows.length >= 2 &&
         playersRes.rows.every((p) => Number(p.ready) === 1);
 
       if (allReady) {
-        const existingQuestionsRes = await tx.execute({
-          sql: "SELECT COUNT(*) AS cnt FROM session_questions WHERE session_id = ?",
-          args: [sessionId],
-        });
+        if (mode === "gambar") {
+          const playerIds = playersRes.rows.map((p) => Number(p.user_id));
+          await initDrawingRoundsForSession(tx, sessionId, playerIds, nowIso);
+        } else {
+          const existingQuestionsRes = await tx.execute({
+            sql: "SELECT COUNT(*) AS cnt FROM session_questions WHERE session_id = ?",
+            args: [sessionId],
+          });
 
-        if (Number(existingQuestionsRes.rows[0]?.cnt ?? 0) === 0) {
-          const pickedIds = await pickSessionQuestionIds(tx, mode);
-          if (pickedIds.length === 0) {
-            await tx.rollback();
-            throw new GameServiceError(
-              "Soal belum tersedia. Coba jalankan seed soal terlebih dahulu.",
-              503
-            );
-          }
+          if (Number(existingQuestionsRes.rows[0]?.cnt ?? 0) === 0) {
+            const pickedIds = await pickSessionQuestionIds(tx, mode);
+            if (pickedIds.length === 0) {
+              await tx.rollback();
+              throw new GameServiceError(
+                "Soal belum tersedia. Coba jalankan seed soal terlebih dahulu.",
+                503
+              );
+            }
 
-          for (let pos = 0; pos < pickedIds.length; pos++) {
-            await tx.execute({
-              sql: `INSERT OR IGNORE INTO session_questions (session_id, question_id, position, skipped)
-                    VALUES (?, ?, ?, 0)`,
-              args: [sessionId, pickedIds[pos], pos],
-            });
+            for (let pos = 0; pos < pickedIds.length; pos++) {
+              await tx.execute({
+                sql: `INSERT OR IGNORE INTO session_questions (session_id, question_id, position, skipped)
+                      VALUES (?, ?, ?, 0)`,
+                args: [sessionId, pickedIds[pos], pos],
+              });
+            }
           }
         }
 
@@ -409,9 +416,17 @@ export async function submitAnswer(
       throw new GameServiceError("Sesi tidak ditemukan", 404);
     }
 
-    const mode = String(sessRes.rows[0].mode) as QuestionMode;
+    const mode = String(sessRes.rows[0].mode) as GameMode;
     const status = String(sessRes.rows[0].status) as SessionStatus;
     const currentPosition = Number(sessRes.rows[0].current_position);
+
+    if (mode === "gambar") {
+      await tx.rollback();
+      throw new GameServiceError(
+        "Gunakan endpoint khusus Tebak Gambar untuk menggambar atau menebak",
+        400
+      );
+    }
 
     const playerCheck = await tx.execute({
       sql: "SELECT left_at FROM session_players WHERE session_id = ? AND user_id = ?",
@@ -490,12 +505,43 @@ export async function submitAnswer(
   return getSessionState(sessionId, userId, client, false);
 }
 
+export async function submitGambarRoundAction(
+  sessionId: number,
+  userId: number,
+  userNickname: string,
+  params: DrawingGuessAction,
+  client: Client = defaultDb
+): Promise<SessionStateView> {
+  return submitDrawingAction(
+    sessionId,
+    userId,
+    userNickname,
+    params,
+    getSessionState,
+    client
+  );
+}
+
 export async function markQuestionDoneAndAdvance(
   sessionId: number,
   userId: number,
   position: number,
   client: Client = defaultDb
 ): Promise<SessionStateView> {
+  const modeCheck = await client.execute({
+    sql: "SELECT mode FROM sessions WHERE id = ?",
+    args: [sessionId],
+  });
+  if (modeCheck.rows.length > 0 && String(modeCheck.rows[0].mode) === "gambar") {
+    return advanceDrawingRound(
+      sessionId,
+      userId,
+      position,
+      getSessionState,
+      client
+    );
+  }
+
   const nowIso = new Date().toISOString();
   const tx = await client.transaction("write");
 
@@ -788,7 +834,7 @@ export async function getSessionState(
     throw new GameServiceError("Sesi tidak ditemukan", 404);
   }
   const sRow = sessRes.rows[0];
-  const mode = String(sRow.mode) as QuestionMode;
+  const mode = String(sRow.mode) as GameMode;
   const status = String(sRow.status) as SessionStatus;
   const currentPosition = Number(sRow.current_position);
 
@@ -842,6 +888,42 @@ export async function getSessionState(
     throw new GameServiceError("Pemain tidak ditemukan", 403);
   }
 
+  if (mode === "gambar") {
+    const drawingData = await getDrawingSessionViewData({
+      client,
+      sessionId,
+      userId,
+      status,
+      currentPosition,
+      me,
+      partner,
+      nowMs,
+    });
+
+    return {
+      session: {
+        id: Number(sRow.id),
+        mode,
+        status,
+        currentPosition,
+        totalQuestions: drawingData.totalRounds,
+        createdAt: String(sRow.created_at),
+      },
+      me,
+      partner,
+      currentQuestion: null,
+      currentDrawingRound: drawingData.currentDrawingRound,
+      skippedPositions: [],
+      scores: {
+        myScore: drawingData.myScore,
+        partnerScore: drawingData.partnerScore,
+        maxScore: drawingData.totalRounds,
+      },
+      history: [],
+      drawingHistory: drawingData.drawingHistory,
+    };
+  }
+
   const sqRes = await client.execute({
     sql: `SELECT sq.question_id, sq.position, sq.skipped, q.text, q.options, q.level
           FROM session_questions sq
@@ -889,22 +971,22 @@ export async function getSessionState(
   const scoreResult =
     mode === "kenal"
       ? computeKenalScores(
-          answersRes.rows.map((r) => ({
-            questionId: Number(r.question_id),
-            userId: Number(r.user_id),
-            answer: String(r.answer),
-            guess: r.guess !== null ? String(r.guess) : null,
-            skipped: Number(r.skipped) === 1,
-          })),
-          userId,
-          partner?.userId ?? null
-        )
+        answersRes.rows.map((r) => ({
+          questionId: Number(r.question_id),
+          userId: Number(r.user_id),
+          answer: String(r.answer),
+          guess: r.guess !== null ? String(r.guess) : null,
+          skipped: Number(r.skipped) === 1,
+        })),
+        userId,
+        partner?.userId ?? null
+      )
       : {
-          myScore: 0,
-          partnerScore: 0,
-          revealedCount: 0,
-          byQuestion: new Map<number, { myPoint: number; partnerPoint: number }>(),
-        };
+        myScore: 0,
+        partnerScore: 0,
+        revealedCount: 0,
+        byQuestion: new Map<number, { myPoint: number; partnerPoint: number }>(),
+      };
 
   let currentQuestion: ActiveQuestionView | null = null;
   if (status === "playing") {

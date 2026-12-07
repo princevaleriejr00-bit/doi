@@ -4,10 +4,15 @@ import {
   FALLBACK_KENAL_QUESTIONS,
 } from "./fallback-bank";
 import { normalizeQuestionText } from "./normalize";
+import { seedDrawingPrompts } from "./drawing-bank";
 
 export async function seedFallbackQuestions(
   client: Client
-): Promise<{ insertedKenal: number; insertedJujur: number }> {
+): Promise<{
+  insertedKenal: number;
+  insertedJujur: number;
+  insertedGambar: number;
+}> {
   const existingRes = await client.execute(
     "SELECT mode, text, normalized_text FROM questions"
   );
@@ -54,5 +59,12 @@ export async function seedFallbackQuestions(
     }
   }
 
-  return { insertedKenal, insertedJujur };
+  let insertedGambar = 0;
+  try {
+    insertedGambar = await seedDrawingPrompts(client);
+  } catch {
+    // Abaikan jika dipanggil pada skema sebelum migrasi v006
+  }
+
+  return { insertedKenal, insertedJujur, insertedGambar };
 }

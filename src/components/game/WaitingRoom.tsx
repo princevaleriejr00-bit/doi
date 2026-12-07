@@ -1,16 +1,22 @@
 "use client";
 
 import type { PlayerView } from "@/lib/game/types";
-import type { QuestionMode } from "@/lib/questions/validator";
+import type { GameMode } from "@/lib/questions/validator";
 
 interface WaitingRoomProps {
-  mode: QuestionMode;
+  mode: GameMode;
   me: PlayerView;
   partner: PlayerView | null;
   busy: boolean;
   onToggleReady: () => void;
   onLeave: () => void;
 }
+
+const MODE_META: Record<GameMode, { title: string; emoji: string }> = {
+  kenal: { title: "Seberapa Kenal", emoji: "🧠" },
+  jujur: { title: "Kotak Jujur", emoji: "💬" },
+  gambar: { title: "Tebak Gambar", emoji: "🎨" },
+};
 
 export function WaitingRoom({
   mode,
@@ -20,8 +26,7 @@ export function WaitingRoom({
   onToggleReady,
   onLeave,
 }: WaitingRoomProps) {
-  const modeTitle = mode === "kenal" ? "Seberapa Kenal" : "Kotak Jujur";
-  const modeEmoji = mode === "kenal" ? "🧠" : "💬";
+  const { title: modeTitle, emoji: modeEmoji } = MODE_META[mode];
 
   return (
     <section className="flex flex-col gap-5 animate-fade-in">
@@ -59,19 +64,18 @@ export function WaitingRoom({
           type="button"
           disabled={busy}
           onClick={onToggleReady}
-          className={`w-full py-3.5 px-6 rounded-xl font-medium text-white min-h-[48px] transition-colors duration-150 disabled:opacity-50 ${
-            me.ready
+          className={`w-full py-3.5 px-6 rounded-xl font-medium text-white min-h-[48px] transition-colors duration-150 disabled:opacity-50 ${me.ready
               ? "bg-slate-600 hover:bg-slate-700"
               : me.theme === "blue"
-              ? "bg-blue-500 hover:bg-blue-600"
-              : "bg-pink-500 hover:bg-pink-600"
-          }`}
+                ? "bg-blue-500 hover:bg-blue-600"
+                : "bg-pink-500 hover:bg-pink-600"
+            }`}
         >
           {busy
             ? "Memproses..."
             : me.ready
-            ? "Batal siap"
-            : "Siap main!"}
+              ? "Batal siap"
+              : "Siap main!"}
         </button>
 
         <button
@@ -123,11 +127,10 @@ function PlayerSlotCard({
         {player.nickname}
       </p>
       <span
-        className={`mt-2 text-xs font-medium px-2.5 py-0.5 rounded-full ${
-          player.ready
+        className={`mt-2 text-xs font-medium px-2.5 py-0.5 rounded-full ${player.ready
             ? "bg-green-100 text-green-700"
             : "bg-slate-100 text-slate-600"
-        }`}
+          }`}
       >
         {player.ready ? "Siap ✓" : "Belum siap"}
       </span>
