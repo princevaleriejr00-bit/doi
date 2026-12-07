@@ -6,6 +6,7 @@ import { v003AnswersFts } from "./v003_answers_fts";
 import { v004Chat } from "./v004_chat";
 import { v005CurhatMessages } from "./v005_curhat_messages";
 import { v006TebakGambar } from "./v006_tebak_gambar";
+import { v007DrawingPromptsSource } from "./v007_drawing_prompts_source";
 
 export const MIGRATIONS: Migration[] = [
   v001InitialSchema,
@@ -14,6 +15,7 @@ export const MIGRATIONS: Migration[] = [
   v004Chat,
   v005CurhatMessages,
   v006TebakGambar,
+  v007DrawingPromptsSource,
 ];
 
 export interface MigrationResult {

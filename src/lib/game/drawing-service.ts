@@ -94,23 +94,41 @@ export async function initDrawingRoundsForSession(
   const playerCount = Math.max(2, activePlayerIds.length);
   const totalRounds = playerCount * GAMBAR_ROUNDS_PER_PLAYER;
 
-  const unusedPromptsRes = await tx.execute({
-    sql: `SELECT dp.id, dp.word, dp.category
+  // Kumpulkan semua kata yang SUDAH pernah dipakai di sesi sebelumnya agar tidak terulang
+  const usedWordsRes = await tx.execute(
+    "SELECT DISTINCT word FROM drawing_rounds"
+  );
+  const usedNormalizedWords = new Set(
+    usedWordsRes.rows.map((r) => normalizeGuessWord(String(r.word ?? "")))
+  );
+
+  const unusedCandidatesRes = await tx.execute({
+    sql: `SELECT dp.id, dp.word, dp.category, dp.normalized_word,
+                 COALESCE(dp.source, 'seed') AS source
           FROM drawing_prompts dp
           WHERE dp.id NOT IN (
             SELECT DISTINCT prompt_id FROM drawing_rounds WHERE prompt_id IS NOT NULL
           )
-          ORDER BY RANDOM()
-          LIMIT ?`,
-    args: [totalRounds],
+          ORDER BY CASE WHEN COALESCE(dp.source, 'seed') = 'ai' THEN 0 ELSE 1 END, RANDOM()`,
   });
 
-  const picked = unusedPromptsRes.rows.map((r) => ({
-    id: Number(r.id),
-    word: String(r.word),
-    category: String(r.category),
-  }));
+  const picked: Array<{ id: number; word: string; category: string }> = [];
+  for (const r of unusedCandidatesRes.rows) {
+    if (picked.length >= totalRounds) break;
+    const word = String(r.word);
+    const norm = r.normalized_word
+      ? String(r.normalized_word)
+      : normalizeGuessWord(word);
+    if (usedNormalizedWords.has(norm)) continue;
+    picked.push({
+      id: Number(r.id),
+      word,
+      category: String(r.category),
+    });
+    usedNormalizedWords.add(norm);
+  }
 
+  // Fallback hanya jika seluruh stok habis DAN AI sedang mati/rate-limited
   if (picked.length < totalRounds) {
     const pickedIds = picked.map((p) => p.id);
     const placeholders =
@@ -121,7 +139,7 @@ export async function initDrawingRoundsForSession(
             LEFT JOIN drawing_rounds dr ON dr.prompt_id = dp.id
             ${placeholders ? `WHERE dp.id NOT IN (${placeholders})` : ""}
             GROUP BY dp.id
-            ORDER BY COUNT(dr.session_id) ASC, RANDOM()
+            ORDER BY COUNT(dr.session_id) ASC, COALESCE(MAX(dr.updated_at), '') ASC, RANDOM()
             LIMIT ?`,
       args: [...pickedIds, totalRounds - picked.length],
     });

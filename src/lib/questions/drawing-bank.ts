@@ -123,8 +123,8 @@ export async function seedDrawingPrompts(
     if (!normalized) continue;
 
     const res = await client.execute({
-      sql: `INSERT OR IGNORE INTO drawing_prompts (category, word, normalized_word)
-            VALUES (?, ?, ?)`,
+      sql: `INSERT OR IGNORE INTO drawing_prompts (category, word, normalized_word, source)
+            VALUES (?, ?, ?, 'seed')`,
       args: [prompt.category, prompt.word.trim(), normalized],
     });
     if (res.rowsAffected > 0) {

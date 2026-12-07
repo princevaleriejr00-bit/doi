@@ -81,6 +81,7 @@ Migrasi berada di `src/lib/migrations/` dan dicatat di tabel `schema_migrations`
 - `004_chat_and_push`: tabel `messages`, `chat_reads`, `push_subscriptions`, `users.ai_chat_consent`, serta FTS5 `messages_fts` + trigger sinkronisasi (pesan terhapus otomatis keluar dari indeks).
 - `005_curhat_messages`: tabel `curhat_messages` terisolasi per `user_id` untuk menyimpan riwayat Curhat AI secara privat.
 - `006_tebak_gambar`: memperluas `sessions.mode` (`'gambar'`), tabel `drawing_prompts`, dan tabel `drawing_rounds`.
+- `007_drawing_prompts_source`: kolom `source` (`'seed' | 'ai'`) di `drawing_prompts` agar AI otomatis mengisi kata baru yang belum pernah dipakai.
 
 ### Seed 2 akun & soal cadangan
 ```bash

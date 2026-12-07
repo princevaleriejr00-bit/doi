@@ -9,6 +9,7 @@ import {
   QUESTION_BATCH_SIZE,
 } from "@/lib/constants";
 import { consumeRateLimit } from "@/lib/rate-limit";
+import { acquireGenLock, releaseGenLock } from "./gen-lock";
 import { seedFallbackQuestions } from "./seed-bank";
 import {
   jujurBatchAiSchema,
@@ -19,8 +20,6 @@ import {
 } from "./validator";
 
 export { seedFallbackQuestions };
-
-const LOCK_TTL_MS = 60_000;
 
 export interface StockStats {
   unusedTotal: number;
@@ -80,49 +79,6 @@ export async function getStockStats(
     byLevelUnused: { level1, level2, level3 },
     needsRefill,
   };
-}
-
-async function acquireGenLock(
-  client: Client,
-  mode: QuestionMode,
-  owner: string,
-  nowMs = Date.now()
-): Promise<boolean> {
-  const nowIso = new Date(nowMs).toISOString();
-  const lockUntilIso = new Date(nowMs + LOCK_TTL_MS).toISOString();
-
-  const tx = await client.transaction("write");
-  try {
-    await tx.execute({
-      sql: "DELETE FROM question_gen_locks WHERE mode = ? AND locked_until <= ?",
-      args: [mode, nowIso],
-    });
-
-    const insertRes = await tx.execute({
-      sql: "INSERT OR IGNORE INTO question_gen_locks (mode, locked_until, owner) VALUES (?, ?, ?)",
-      args: [mode, lockUntilIso, owner],
-    });
-    await tx.commit();
-    return insertRes.rowsAffected > 0;
-  } catch (err) {
-    try {
-      await tx.rollback();
-    } catch {
-      // ignore
-    }
-    throw err;
-  }
-}
-
-async function releaseGenLock(
-  client: Client,
-  mode: QuestionMode,
-  owner: string
-): Promise<void> {
-  await client.execute({
-    sql: "DELETE FROM question_gen_locks WHERE mode = ? AND owner = ?",
-    args: [mode, owner],
-  });
 }
 
 function buildQuestionPrompt(

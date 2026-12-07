@@ -2,6 +2,7 @@ import type { Client, Transaction } from "@libsql/client";
 import { db as defaultDb } from "@/lib/db";
 import { JUJUR_SESSION_SIZE, KENAL_SESSION_SIZE } from "@/lib/constants";
 import { ensureQuestionStock } from "@/lib/questions/generator";
+import { ensureDrawingPromptStock } from "@/lib/questions/drawing-generator";
 import type { QuestionMode, GameMode } from "@/lib/questions/validator";
 import { GameServiceError } from "./errors";
 import {
@@ -307,8 +308,12 @@ export async function setPlayerReady(
   }
   const mode = String(checkRes.rows[0].mode) as GameMode;
 
-  if (ready && String(checkRes.rows[0].status) === "waiting" && mode !== "gambar") {
-    await ensureQuestionStock(mode, {}, undefined, client);
+  if (ready && String(checkRes.rows[0].status) === "waiting") {
+    if (mode === "gambar") {
+      await ensureDrawingPromptStock({}, undefined, client);
+    } else {
+      await ensureQuestionStock(mode, {}, undefined, client);
+    }
   }
 
   const tx = await client.transaction("write");
